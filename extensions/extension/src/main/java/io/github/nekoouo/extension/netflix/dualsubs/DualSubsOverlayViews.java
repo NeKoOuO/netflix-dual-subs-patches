@@ -1,6 +1,6 @@
 /*
- * [INPUT]: LetterboxGeometry、SubtitleLine、影片容器與字幕偏好
- * [OUTPUT]: 字幕 TextView、安全邊距與原廠字幕預留空間
+ * [INPUT]: 主字幕量測、SubtitleLine 與字幕偏好
+ * [OUTPUT]: 副字幕相對位置、字級與安全邊距
  * [POS]: 播放器的副字幕繪製層
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -19,22 +19,21 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
-import android.widget.TextView;
 
 final class DualSubsOverlayViews {
     private static final String TAG_SUBTITLE_VIEW = "neko_dual_subs_text";
     private static final int SUB_TOP_MARGIN_DP = 16;
     private static final int SUB_SIDE_MARGIN_DP = 24;
-    private static final int SUB_BOTTOM_MARGIN_DP = 84;
-
-    private static final int BOTTOM_GAP_DP = 4;
-    private FrameLayout primaryLayer;
-    private View primaryRenderer;
-    private int originalBottomMargin;
-    private TextView subtitleView;
+    private static final int FALLBACK_SP = 18;
+    private SubtitleTextView subtitleView;
     private FrameLayout attachedHost;
     private String lastRenderedText = "";
-    private View videoContainer;
+    private View primaryLayer;
+    private int primaryTop;
+    private int primaryBottom;
+    private float origBasePx;
+    private Object caption;
+    private Typeface primaryTypeface;
     private DualSubsPrefs lastPrefs;
     private final TextPaint measurePaint = new TextPaint();
     private final Runnable remeasure = () -> {
@@ -55,47 +54,25 @@ final class DualSubsOverlayViews {
             detach();
             attachedHost = host;
             host.addOnLayoutChangeListener(hostLayoutListener);
-            Object video = ReflectionHelper.readObjectField(host, DualSubsConfig.videoContainer());
-            if (video instanceof View) {
-                videoContainer = (View) video;
-                videoContainer.addOnLayoutChangeListener(hostLayoutListener);
+            Object layer = ReflectionHelper.readObjectField(host, DualSubsConfig.pvvSubtitleLayer());
+            if (layer instanceof View) {
+                primaryLayer = (View) layer;
+                primaryLayer.addOnLayoutChangeListener(hostLayoutListener);
             }
-        }
-        Context ctx = host.getContext();
-
-        View existingSub = host.findViewWithTag(TAG_SUBTITLE_VIEW);
-        if (existingSub instanceof TextView) {
-            subtitleView = (TextView) existingSub;
-        } else {
-            TextView tv = new TextView(ctx);
-            tv.setTag(TAG_SUBTITLE_VIEW);
-            tv.setClickable(false);
-            tv.setFocusable(false);
-            tv.setFocusableInTouchMode(false);
-            tv.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            tv.setGravity(Gravity.CENTER_HORIZONTAL);
-            tv.setTextColor(Color.WHITE);
-            tv.setTypeface(Typeface.DEFAULT_BOLD);
-            tv.setShadowLayer(4f, 1f, 1f, Color.BLACK);
-            tv.setLineSpacing(DualSubsDialogs.dp(ctx, 2), 1.0f);
-            int padH = DualSubsDialogs.dp(ctx, 10);
-            int padV = DualSubsDialogs.dp(ctx, 4);
-            tv.setPadding(padH, padV, padH, padV);
+            Context ctx = host.getContext();
+            subtitleView = new SubtitleTextView(ctx);
+            subtitleView.setTag(TAG_SUBTITLE_VIEW);
+            subtitleView.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            subtitleView.setGravity(Gravity.CENTER_HORIZONTAL);
+            int padding = DualSubsDialogs.dp(ctx, 10);
+            subtitleView.setPadding(padding, 0, padding, 0);
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(Color.BLACK);
             bg.setCornerRadius(DualSubsDialogs.dp(ctx, 6));
-            tv.setBackground(bg);
-            tv.setVisibility(View.GONE);
-            host.addView(tv, createSubtitleLayoutParams(host, prefs));
-            subtitleView = tv;
+            subtitleView.setBackground(bg);
+            subtitleView.setVisibility(View.GONE);
+            host.addView(subtitleView, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         }
-
-        Object layer = ReflectionHelper.readObjectField(host, DualSubsConfig.pvvSubtitleLayer());
-        if (layer instanceof FrameLayout && ((FrameLayout) layer).getParent() == host) {
-            primaryLayer = (FrameLayout) layer;
-            primaryLayer.addOnLayoutChangeListener(hostLayoutListener);
-        }
-        subtitleView.addOnLayoutChangeListener(hostLayoutListener);
         applyStyle(host, prefs);
     }
 
@@ -103,80 +80,48 @@ final class DualSubsOverlayViews {
         return subtitleView != null;
     }
 
-    // klN measures itself against the video aspect ratio. Reserve space inside that layer
-    // on the MATCH_PARENT renderer, leaving video size and Netflix's own padding intact.
-    private void reserveBelowPrimary() {
-        if (primaryLayer == null) {
-            return;
-        }
-        boolean below = lastPrefs != null && lastPrefs.getPositionMode() == DualSubsPrefs.POS_BOTTOM_BELOW_PRIMARY;
-        FrameLayout.LayoutParams position = (FrameLayout.LayoutParams) subtitleView.getLayoutParams();
-        if (!below || (position.gravity & Gravity.VERTICAL_GRAVITY_MASK) != Gravity.BOTTOM ||
-                subtitleView.getVisibility() != View.VISIBLE || subtitleView.getHeight() == 0) {
-            restorePrimary();
-            return;
-        }
-        View renderer = primaryLayer.getChildAt(0);
-        if (renderer == null || !(renderer.getLayoutParams() instanceof FrameLayout.LayoutParams)) {
-            return;
-        }
-        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) renderer.getLayoutParams();
-        if (renderer != primaryRenderer) {
-            restorePrimary();
-            primaryRenderer = renderer;
-            originalBottomMargin = params.bottomMargin;
-        }
-        int gap = DualSubsDialogs.dp(attachedHost.getContext(), BOTTOM_GAP_DP);
-        int availableBottom = primaryLayer.getBottom() - primaryLayer.getPaddingBottom();
-        int margin = Math.max(originalBottomMargin, availableBottom - subtitleView.getTop() + gap);
-        if (params.bottomMargin != margin) {
-            params.bottomMargin = margin;
-            renderer.setLayoutParams(params);
-        }
+    void setPrimary(View host, int top, int bottom, float base, Object style, Typeface face) {
+        if (host != attachedHost || base <= 0 || bottom <= top) return;
+        if (top == primaryTop && bottom == primaryBottom && origBasePx == base &&
+                caption == style && primaryTypeface == face) return;
+        primaryTop = top;
+        primaryBottom = bottom;
+        origBasePx = base;
+        caption = style;
+        primaryTypeface = face;
+        applyStyle(attachedHost, lastPrefs);
     }
 
-    private void restorePrimary() {
-        if (primaryRenderer == null) {
-            return;
-        }
-        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) primaryRenderer.getLayoutParams();
-        params.bottomMargin = originalBottomMargin;
-        primaryRenderer.setLayoutParams(params);
-        primaryRenderer = null;
+    void resetPrimary() {
+        origBasePx = 0;
+        caption = null;
+        primaryTypeface = null;
+        applyStyle(attachedHost, lastPrefs);
     }
 
     void detach() {
-        restorePrimary();
-        if (videoContainer != null) {
-            videoContainer.removeOnLayoutChangeListener(hostLayoutListener);
-            videoContainer = null;
-        }
         if (primaryLayer != null) {
             primaryLayer.removeOnLayoutChangeListener(hostLayoutListener);
             primaryLayer = null;
         }
-        if (subtitleView != null) {
-            subtitleView.removeOnLayoutChangeListener(hostLayoutListener);
-        }
         if (attachedHost != null) {
             attachedHost.removeCallbacks(remeasure);
             attachedHost.removeOnLayoutChangeListener(hostLayoutListener);
-            View sub = attachedHost.findViewWithTag(TAG_SUBTITLE_VIEW);
-            if (sub != null) {
-                attachedHost.removeView(sub);
-            }
+            attachedHost.removeView(subtitleView);
             attachedHost = null;
         }
         subtitleView = null;
         lastPrefs = null;
+        resetPrimary();
         lastRenderedText = "";
     }
 
     void applyStyle(FrameLayout host, DualSubsPrefs prefs) {
-        if (host == null || prefs == null) {
+        if (host == null || host != attachedHost || prefs == null) {
             return;
         }
         if (subtitleView != null) {
+            subtitleView.applyCaption(caption, primaryTypeface, prefs.getFont());
             subtitleView.getBackground().setAlpha(prefs.getOpacity() * 255 / 100);
         }
         lastPrefs = prefs;
@@ -193,7 +138,6 @@ final class DualSubsOverlayViews {
             return;
         }
         if (safe.isEmpty()) {
-            restorePrimary();
             subtitleView.setVisibility(View.GONE);
             subtitleView.setText("");
         } else {
@@ -205,7 +149,43 @@ final class DualSubsOverlayViews {
 
     private void updateLayout() {
         if (subtitleView == null || attachedHost == null || lastPrefs == null) return;
-        FrameLayout.LayoutParams next = createSubtitleLayoutParams(attachedHost, lastPrefs);
+        FrameLayout host = attachedHost;
+        Context ctx = host.getContext();
+        int[] safe = readSafeInsets(host);
+        FrameLayout.LayoutParams next = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        next.leftMargin = safe[0] + DualSubsDialogs.dp(ctx, SUB_SIDE_MARGIN_DP);
+        next.rightMargin = safe[2] + DualSubsDialogs.dp(ctx, SUB_SIDE_MARGIN_DP);
+        int width = host.getWidth() - host.getPaddingLeft() - host.getPaddingRight()
+                - next.leftMargin - next.rightMargin;
+        int height = host.getHeight() - host.getPaddingTop() - host.getPaddingBottom();
+        if (width <= 0 || height <= 0) return;
+        int available = width - subtitleView.getPaddingLeft() - subtitleView.getPaddingRight();
+        float base = origBasePx > 0 ? origBasePx : TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP,
+                FALLBACK_SP, subtitleView.getResources().getDisplayMetrics());
+        float target = base * lastPrefs.getScalePercent() / 100f;
+        measurePaint.set(subtitleView.getPaint());
+        measurePaint.setTextSize(target);
+        float scale = SubtitleLine.scale(measurePaint, subtitleView.getText().toString(), available);
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, target * scale);
+        subtitleView.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST));
+        int subHeight = subtitleView.getMeasuredHeight();
+        int top = safe[1] + DualSubsDialogs.dp(ctx, SUB_TOP_MARGIN_DP);
+        int mode = lastPrefs.getPositionMode();
+        if (mode != DualSubsPrefs.POS_TOP) {
+            int gap = DualSubsDialogs.dp(ctx, lastPrefs.getGapDp());
+            int bottom = primaryBottom - host.getPaddingTop();
+            int start = primaryTop - host.getPaddingTop();
+            if (origBasePx == 0) {
+                int layerBottom = primaryLayer == null ? 0 : primaryLayer.getBottom() - host.getPaddingTop();
+                bottom = layerBottom > 0 ? layerBottom : height - safe[3] - subHeight - gap;
+                start = bottom - Math.round(base);
+            }
+            top = mode == DualSubsPrefs.POS_BOTTOM_ABOVE_PRIMARY ? start - subHeight - gap : bottom + gap;
+        }
+        next.topMargin = Math.max(safe[1], Math.min(top, height - safe[3] - subHeight));
         FrameLayout.LayoutParams old = (FrameLayout.LayoutParams) subtitleView.getLayoutParams();
         if (old.gravity != next.gravity || old.topMargin != next.topMargin || old.bottomMargin != next.bottomMargin ||
                 old.leftMargin != next.leftMargin || old.rightMargin != next.rightMargin) {
@@ -216,42 +196,6 @@ final class DualSubsOverlayViews {
                 attachedHost.post(remeasure);
             }
         }
-        int available = attachedHost.getWidth() - attachedHost.getPaddingLeft() - attachedHost.getPaddingRight()
-                - next.leftMargin - next.rightMargin - subtitleView.getPaddingLeft() - subtitleView.getPaddingRight();
-        float base = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, lastPrefs.getTextSizeSp(),
-                subtitleView.getResources().getDisplayMetrics());
-        measurePaint.set(subtitleView.getPaint());
-        measurePaint.setTextSize(base);
-        float scale = available > 0 ? SubtitleLine.scale(measurePaint, subtitleView.getText().toString(), available) : 1f;
-        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * scale);
-        reserveBelowPrimary();
-    }
-
-    private FrameLayout.LayoutParams createSubtitleLayoutParams(FrameLayout host, DualSubsPrefs prefs) {
-        Context ctx = host.getContext();
-        int[] insets = readSafeInsets(host);
-        int mode = prefs != null ? prefs.getPositionMode() : DualSubsPrefs.POS_TOP;
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = insets[0] + DualSubsDialogs.dp(ctx, SUB_SIDE_MARGIN_DP);
-        lp.rightMargin = insets[2] + DualSubsDialogs.dp(ctx, SUB_SIDE_MARGIN_DP);
-        int height = subtitleView == null ? 0 : subtitleView.getMeasuredHeight();
-        int margin = LetterboxGeometry.topMargin(host, videoContainer, insets, height, mode);
-        if (margin != LetterboxGeometry.NO_SPACE) {
-            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.topMargin = margin;
-        } else if (mode == DualSubsPrefs.POS_BOTTOM_BELOW_PRIMARY) {
-            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            lp.bottomMargin = insets[3] + DualSubsDialogs.dp(ctx, BOTTOM_GAP_DP);
-        } else if (mode == DualSubsPrefs.POS_BOTTOM_ABOVE_PRIMARY) {
-            lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            lp.bottomMargin = insets[3] + DualSubsDialogs.dp(ctx, SUB_BOTTOM_MARGIN_DP);
-        } else {
-            lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.topMargin = insets[1] + DualSubsDialogs.dp(ctx, SUB_TOP_MARGIN_DP);
-        }
-        return lp;
     }
 
     /**

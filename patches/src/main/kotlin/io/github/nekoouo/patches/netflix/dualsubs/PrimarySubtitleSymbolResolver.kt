@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Netflix DEX 欄位與繪製指令
- * [OUTPUT]: Canvas 繪製入口、Cue 複製與影片幾何符號
+ * [OUTPUT]: Canvas 繪製入口、Cue 複製與字幕畫筆符號
  * [POS]: DualSubsPatch 的繪製前驗證
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -27,7 +27,7 @@ internal class PrimarySubtitleSymbolResolver(private val context: BytecodePatchC
     private val canvas = owner("Lo/kGf;")
     val draw = canvas.method("dispatchDraw", "(Landroid/graphics/Canvas;)V")
 
-    fun resolve(host: ClassDef): Map<String, String> {
+    fun resolve(): Map<String, String> {
         val output = owner(canvas.superclass)
         val list = output.field("Ljava/util/List;")
         val size = output.field("F", "a")
@@ -40,9 +40,8 @@ internal class PrimarySubtitleSymbolResolver(private val context: BytecodePatchC
         val width = builder.field("F", "d")
         val preview = owner("Lo/kGJ;")
         preview.method("setFractionalTextSize", "(F)V")
-        val container = host.field("Lo/klK;", "L")
-        val crop = owner(owner(container.type).superclass)
-        val scale = owner(crop.superclass)
+        val painter = owner(owner("Lo/kGu;").superclass)
+        val caption = owner(style.type)
         val cueWidth = cue.field("F", "u")
         val copiesWidth = copy.instructionsOrThrow().zipWithNext().any { (read, write) ->
             read.opcode == Opcode.IGET && write.opcode == Opcode.IPUT &&
@@ -67,9 +66,13 @@ internal class PrimarySubtitleSymbolResolver(private val context: BytecodePatchC
             "builderWidth" to width.name,
             "builderBuild" to builder.method("e", "()Lo/bBq;").name,
             "previewClass" to descriptorToJavaName(preview.type),
-            "videoContainer" to container.name,
-            "videoMode" to scale.field("I", "d").name,
-            "videoRatio" to crop.field("Ljava/lang/Float;", "a").name,
+            "primaryPainters" to output.field("Ljava/util/ArrayList;", "b").name,
+            "painterTop" to painter.field("I", "i").name,
+            "painterLayout" to painter.field("Landroid/text/StaticLayout;", "K").name,
+            "painterInset" to painter.field("F", "l").name,
+            "edgeType" to caption.field("I", "d").name,
+            "edgeColor" to caption.field("I", "b").name,
+            "foregroundColor" to caption.field("I", "c").name,
         )
     }
 }

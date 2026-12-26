@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Netflix 字幕軌與語言偏好
- * [OUTPUT]: 可顯示軌與排序後的下載候選
+ * [OUTPUT]: 可辨識的軌名、可顯示軌與排序後的下載候選
  * [POS]: 橋接層與下載器共用的選軌規則
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -73,7 +73,7 @@ public final class TrackSelector {
 
         public boolean isSdh() {
             String tt = trackType.toUpperCase(Locale.US);
-            return tt.contains("ASSISTIVE") || tt.contains("SDH") || tt.contains("CLOSED_CAPTIONS");
+            return tt.equals("CC") || tt.contains("ASSISTIVE") || tt.contains("SDH") || tt.contains("CLOSED_CAPTIONS");
         }
 
         public String displayLabel() {
@@ -85,7 +85,9 @@ public final class TrackSelector {
             } else {
                 sb.append(newTrackId);
             }
-            if (isSdh()) {
+            if (trackType.equalsIgnoreCase("CC") || trackType.equalsIgnoreCase("CLOSED_CAPTIONS")) {
+                sb.append(" [CC]");
+            } else if (isSdh()) {
                 sb.append(" [SDH]");
             }
             if (isForcedNarrative) {
@@ -102,6 +104,22 @@ public final class TrackSelector {
             String code = dash > 0 ? language.substring(0, dash) : language;
             return code.toUpperCase(Locale.US);
         }
+    }
+
+    static List<String> labels(List<TrackInfo> tracks) {
+        List<String> labels = new ArrayList<>();
+        for (TrackInfo track : tracks) labels.add(track.displayLabel());
+        List<String> result = new ArrayList<>();
+        for (int i = 0; i < tracks.size(); i++) {
+            String label = labels.get(i);
+            TrackInfo track = tracks.get(i);
+            if (Collections.frequency(labels, label) > 1) {
+                String type = track.trackType.isEmpty() ? track.language : track.trackType;
+                label += " [" + type + " #" + (i + 1) + "]";
+            }
+            result.add(label);
+        }
+        return result;
     }
 
     public static List<TrackInfo> filterDisplayableTracks(List<TrackInfo> tracks) {

@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 語言選單 Window、App 設定與播放偏好
- * [OUTPUT]: 雙字幕入口、零軌診斷、選軌與共用設定視窗
+ * [OUTPUT]: 雙字幕入口、零軌診斷、當前軌與預設語言共用的設定視窗
  * [POS]: 選單 UI 與控制器之間的事件橋接
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -38,9 +38,8 @@ import java.util.Locale;
 final class DualSubsDialogs {
 
     interface TrackPickerListener {
-        void onDisable();
         void onSelect(TrackSelector.TrackInfo track);
-        void onDefaultsChanged();
+        void onEnabledChanged();
     }
 
     private static final String ENTRY_TAG = "neko_dual_subs_entry";
@@ -138,64 +137,12 @@ final class DualSubsDialogs {
         });
     }
 
-    void showTrackPicker(
-            final Context ctx,
-            final List<TrackSelector.TrackInfo> tracks,
-            final DualSubsPrefs prefs,
-            final String activeTrackId,
-            final String diagnostic,
-            final TrackPickerListener listener) {
-        dismiss();
-        CharSequence[] items = new CharSequence[tracks.size() + 1];
-        items[0] = "OFF (關閉副字幕)";
-        boolean enabled = prefs.isEnabled();
-        int checked = enabled ? -1 : 0;
-        for (int i = 0; i < tracks.size(); i++) {
-            TrackSelector.TrackInfo t = tracks.get(i);
-            items[i + 1] = t.displayLabel();
-            if (enabled && t.newTrackId.equals(activeTrackId)) {
-                checked = i + 1;
-            }
-        }
-        try {
-            AlertDialog.Builder builder = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert);
-            if (tracks.isEmpty()) {
-                DualSubsLog.w(diagnostic);
-                TextView status = makeOption(builder.getContext(), diagnostic);
-                status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-                status.setTextIsSelectable(true);
-                builder.setView(status);
-            }
-            String title = enabled && checked < 0
-                    ? "雙官方字幕已啟用 · " + prefs.getPreferredLanguage()
-                    : "Dual Official Subtitles";
-            remember(builder.setTitle(title)
-                    .setSingleChoiceItems(items, checked, new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            dialog.dismiss();
-                            if (which == 0) {
-                                listener.onDisable();
-                            } else {
-                                listener.onSelect(tracks.get(which - 1));
-                            }
-                        }
-                    })
-                    .setNeutralButton("設定", new DialogInterface.OnClickListener() {
-                        @Override
-                        public void onClick(DialogInterface dialog, int which) {
-                            dialog.dismiss();
-                            showSettings(ctx, prefs, listener::onDefaultsChanged);
-                        }
-                    })
-                    .setNegativeButton("取消", null)
-                    .show());
-        } catch (Throwable t) {
-            DualSubsLog.w("showTrackPicker failed", t);
-        }
+    void showSettings(Context ctx, DualSubsPrefs prefs, Runnable onChange) {
+        showSettings(ctx, prefs, onChange, null, null, null, null);
     }
 
-    void showSettings(Context ctx, DualSubsPrefs prefs, Runnable onChange) {
+    void showSettings(Context ctx, DualSubsPrefs prefs, Runnable onChange,
+            List<TrackSelector.TrackInfo> tracks, String activeId, String diagnostic, TrackPickerListener player) {
         if (prefs == null) {
             return;
         }
@@ -209,7 +156,20 @@ final class DualSubsDialogs {
         int pad = dp(ctx, 16);
         layout.setPadding(pad, pad, pad, pad);
 
-        addDefaults(layout, prefs, onChange);
+        CheckBox enabled = new CheckBox(ctx);
+        enabled.setText("啟用雙官方字幕");
+        enabled.setTextColor(Color.WHITE);
+        enabled.setChecked(prefs.isEnabled());
+        layout.addView(enabled);
+        if (player == null) {
+            enabled.setOnCheckedChangeListener((button, checked) -> {
+                prefs.setEnabled(checked);
+                onChange.run();
+            });
+            addDefaults(layout, prefs, onChange);
+        } else {
+            addTracks(layout, prefs, enabled, tracks, activeId, diagnostic, player);
+        }
         final TextView posBtn = makeOption(ctx, "位置: " + positionLabel(prefs.getPositionMode()));
         posBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -222,20 +182,17 @@ final class DualSubsDialogs {
         });
         layout.addView(posBtn);
 
-        final TextView sizeBtn = makeOption(ctx, "字體大小: " + sizeLabel(prefs.getTextSizeSp()));
-        sizeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                int cur = prefs.getTextSizeSp();
-                int next = cur == DualSubsPrefs.SIZE_SMALL_SP
-                        ? DualSubsPrefs.SIZE_MEDIUM_SP
-                        : (cur == DualSubsPrefs.SIZE_MEDIUM_SP ? DualSubsPrefs.SIZE_LARGE_SP : DualSubsPrefs.SIZE_SMALL_SP);
-                prefs.setTextSizeSp(next);
-                sizeBtn.setText("字體大小: " + sizeLabel(next));
-                onChange.run();
-            }
+        addStepper(layout, "字幕間距: ", "dp", "dp", 4, DualSubsPrefs.DEFAULT_GAP, "預設",
+                prefs::getGapDp, prefs::setGapDp, onChange);
+        addStepper(layout, "字體大小: ", "%（相對於主字幕）", "%", 5, DualSubsPrefs.DEFAULT_SCALE, "100%",
+                prefs::getScalePercent, prefs::setScalePercent, onChange);
+        layout.addView(makeOption(ctx, "字型"));
+        List<String> fonts = new ArrayList<>();
+        for (DualSubsPrefs.Font font : DualSubsPrefs.Font.values()) fonts.add(font.label);
+        addSpinner(layout, fonts, prefs.getFont().ordinal(), 0, index -> {
+            prefs.setFont(DualSubsPrefs.Font.values()[index]);
+            onChange.run();
         });
-        layout.addView(sizeBtn);
 
         TextView opacity = makeOption(ctx, opacityLabel(prefs));
         opacity.setOnClickListener(view -> {
@@ -273,15 +230,6 @@ final class DualSubsDialogs {
 
     private static void addDefaults(LinearLayout layout, DualSubsPrefs prefs, Runnable onChange) {
         Context ctx = layout.getContext();
-        CheckBox enabled = new CheckBox(ctx);
-        enabled.setText("啟用雙官方字幕");
-        enabled.setTextColor(Color.WHITE);
-        enabled.setChecked(prefs.isEnabled());
-        enabled.setOnCheckedChangeListener((button, checked) -> {
-            prefs.setEnabled(checked);
-            onChange.run();
-        });
-        layout.addView(enabled);
         layout.addView(makeOption(ctx, "預設第二語言"));
         List<String> codes = new ArrayList<>(Arrays.asList(
                 DualSubsPrefs.DEFAULT_LANGUAGE, "zh-Hant", "zh-Hans", "ja", "ko", "es", "fr", "de",
@@ -295,11 +243,81 @@ final class DualSubsDialogs {
         for (String code : codes) {
             names.add(Locale.forLanguageTag(code.replace('_', '-')).getDisplayName(Locale.TAIWAN));
         }
-        Spinner languages = new Spinner(ctx);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_item, names);
+        addSpinner(layout, names, Math.max(0, codes.indexOf(saved)), 0, index -> {
+            prefs.setDefaultLanguage(codes.get(index));
+            onChange.run();
+        });
+    }
+
+    private static void addTracks(LinearLayout layout, DualSubsPrefs prefs, CheckBox enabled,
+            List<TrackSelector.TrackInfo> tracks, String activeId, String diagnostic, TrackPickerListener player) {
+        Context ctx = layout.getContext();
+        layout.addView(makeOption(ctx, "第二字幕語言"));
+        TrackSelector.TrackInfo preferred = TrackSelector.selectPreferredTrack(tracks,
+                prefs.getPreferredLanguage(), prefs.isPreferSdh());
+        int selected = tracks.indexOf(preferred);
+        for (int i = 0; i < tracks.size(); i++) {
+            if (tracks.get(i).newTrackId.equals(activeId)) selected = i;
+        }
+        List<String> names = TrackSelector.labels(tracks);
+        int offset = selected < 0 ? 1 : 0;
+        if (offset > 0) names.add(0, "請選擇字幕軌");
+        Spinner spinner = addSpinner(layout, names, selected + offset, offset, index -> {
+            if (index < offset) return;
+            if (enabled.isChecked()) player.onSelect(tracks.get(index - offset));
+            else enabled.setChecked(true);
+        });
+        enabled.setOnCheckedChangeListener((button, checked) -> {
+            int index = spinner.getSelectedItemPosition() - offset;
+            if (checked && index >= 0) {
+                player.onSelect(tracks.get(index));
+            } else {
+                prefs.setEnabled(checked);
+                player.onEnabledChanged();
+            }
+        });
+        if (tracks.isEmpty()) {
+            spinner.setVisibility(View.GONE);
+            DualSubsLog.w(diagnostic);
+            TextView status = makeOption(ctx, diagnostic.substring(diagnostic.lastIndexOf('·') + 1).trim());
+            status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            layout.addView(status);
+        }
+    }
+
+    private interface ReadValue { int get(); }
+    private interface WriteValue { void set(int value); }
+
+    private static void addStepper(LinearLayout layout, String title, String suffix, String unit,
+            int step, int reset, String resetLabel, ReadValue read, WriteValue write, Runnable onChange) {
+        Context ctx = layout.getContext();
+        TextView label = makeOption(ctx, title + read.get() + suffix);
+        layout.addView(label);
+        LinearLayout row = new LinearLayout(ctx);
+        for (int delta : new int[]{-step, 0, step}) {
+            String caption = delta == 0 ? resetLabel : (delta > 0 ? "+" : "") + delta + unit;
+            TextView button = makeOption(ctx, caption);
+            button.setGravity(Gravity.CENTER);
+            button.setMinHeight(dp(ctx, ROW_HEIGHT_DP));
+            button.setOnClickListener(view -> {
+                write.set(delta == 0 ? reset : read.get() + delta);
+                label.setText(title + read.get() + suffix);
+                onChange.run();
+            });
+            row.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        }
+        layout.addView(row);
+    }
+
+    private static Spinner addSpinner(LinearLayout layout, List<String> names, int initial, int firstSelectable, WriteValue select) {
+        Context ctx = layout.getContext();
+        Spinner languages = new Spinner(ctx, Spinner.MODE_DROPDOWN);
+        ArrayAdapter<String> adapter = new ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, names) {
+            @Override public boolean areAllItemsEnabled() { return firstSelectable == 0; }
+            @Override public boolean isEnabled(int position) { return position >= firstSelectable; }
+        };
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         languages.setAdapter(adapter);
-        int initial = Math.max(0, codes.indexOf(saved));
         languages.setSelection(initial);
         languages.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             private int previous = initial;
@@ -307,14 +325,14 @@ final class DualSubsDialogs {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
                 if (previous != position) {
                     previous = position;
-                    prefs.setDefaultLanguage(codes.get(position));
-                    onChange.run();
+                    select.set(position);
                 }
             }
 
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
         layout.addView(languages);
+        return languages;
     }
 
     private static TextView makeOffsetButton(
@@ -358,16 +376,6 @@ final class DualSubsDialogs {
             case DualSubsPrefs.POS_BOTTOM_BELOW_PRIMARY: return "主字幕下方";
             default: return "頂部";
         }
-    }
-
-    private static String sizeLabel(int sp) {
-        if (sp == DualSubsPrefs.SIZE_SMALL_SP) {
-            return "小 (14sp)";
-        }
-        if (sp == DualSubsPrefs.SIZE_LARGE_SP) {
-            return "大 (22sp)";
-        }
-        return "中 (18sp)";
     }
 
     private static String formatOffset(long offsetMs) {

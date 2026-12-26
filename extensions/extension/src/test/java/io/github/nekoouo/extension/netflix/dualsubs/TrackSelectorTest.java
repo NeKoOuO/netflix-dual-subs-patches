@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: TrackSelector 與 JUnit
+ * [OUTPUT]: 選軌、顯示名稱與下載順序測試
+ * [POS]: 字幕軌規則回歸測試
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import org.junit.Test;
@@ -130,5 +136,17 @@ public class TrackSelectorTest {
         assertNull(TrackSelector.selectPreferredTrack(list, "ko", false));
         assertFalse(TrackSelector.isValidSubtitleUrl("nflx://dummy"));
         assertTrue(TrackSelector.isValidSubtitleUrl("https://ipv4-c001-tpe001-ix.1.oca.nflxvideo.net/sub.vtt"));
+    }
+
+    @Test
+    public void distinguishesDuplicateSpanishAndAccessibilityTracks() {
+        List<String> labels = TrackSelector.labels(Arrays.asList(
+                track("1", "es", "西班牙語", "PRIMARY", false, false, false, null, null),
+                track("2", "es", "西班牙語", "PRIMARY", false, false, false, null, null),
+                track("3", "es", "西班牙語", "CC", false, false, false, null, null),
+                track("4", "es", "西班牙語", "ASSISTIVE", true, false, false, null, null)));
+        assertFalse(labels.get(0).equals(labels.get(1)));
+        assertEquals("西班牙語 [CC]", labels.get(2));
+        assertEquals("西班牙語 [SDH] [Forced]", labels.get(3));
     }
 }

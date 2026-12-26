@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 應用程式 SharedPreferences
- * [OUTPUT]: 雙字幕開關、預設語言、三種位置、樣式與時間偏移
+ * [OUTPUT]: 雙字幕開關、預設語言、位置、間距、相對字級、字型與時間偏移
  * [POS]: App 設定與播放器共用的持久化介面
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -19,9 +19,15 @@ public final class DualSubsPrefs {
     public static final int POS_BOTTOM_ABOVE_PRIMARY = 1;
     public static final int POS_BOTTOM_BELOW_PRIMARY = 2;
 
-    public static final int SIZE_SMALL_SP = 14;
-    public static final int SIZE_MEDIUM_SP = 18;
-    public static final int SIZE_LARGE_SP = 22;
+    static final int DEFAULT_GAP = 6;
+    static final int DEFAULT_SCALE = 100;
+    enum Font {
+        PRIMARY("與主字幕相同"), SANS("無襯線（標準）"), LIGHT("細體（Light）"),
+        BOLD("粗體（Bold）"), SERIF("襯線體（Serif）"), MONO("等寬（Monospace）");
+
+        final String label;
+        Font(String label) { this.label = label; }
+    }
 
     public static final long OFFSET_STEP_MS = 250L;
 
@@ -32,7 +38,9 @@ public final class DualSubsPrefs {
     private static final String KEY_PREFERRED_LANG = "preferred_language";
     private static final String KEY_PREFER_SDH = "prefer_sdh";
     private static final String KEY_POSITION = "position_mode";
-    private static final String KEY_TEXT_SIZE_SP = "text_size_sp";
+    private static final String KEY_SCALE = "text_scale_percent";
+    private static final String KEY_GAP = "gap_dp";
+    private static final String KEY_FONT = "font";
     private static final String KEY_OFFSET_MS = "offset_ms";
 
     private final SharedPreferences prefs;
@@ -106,16 +114,40 @@ public final class DualSubsPrefs {
                 .apply();
     }
 
-    public int getTextSizeSp() {
-        int sp = prefs.getInt(KEY_TEXT_SIZE_SP, SIZE_MEDIUM_SP);
-        if (sp == SIZE_SMALL_SP || sp == SIZE_MEDIUM_SP || sp == SIZE_LARGE_SP) {
-            return sp;
-        }
-        return SIZE_MEDIUM_SP;
+    int getScalePercent() {
+        return clampScale(prefs.getInt(KEY_SCALE, DEFAULT_SCALE));
     }
 
-    public void setTextSizeSp(int sp) {
-        prefs.edit().putInt(KEY_TEXT_SIZE_SP, sp).apply();
+    void setScalePercent(int value) {
+        prefs.edit().putInt(KEY_SCALE, clampScale(value)).apply();
+    }
+
+    private static int clampScale(int value) {
+        return Math.max(60, Math.min(150, value));
+    }
+
+    int getGapDp() {
+        return clampGap(prefs.getInt(KEY_GAP, DEFAULT_GAP));
+    }
+
+    void setGapDp(int value) {
+        prefs.edit().putInt(KEY_GAP, clampGap(value)).apply();
+    }
+
+    private static int clampGap(int value) {
+        return Math.max(-24, Math.min(80, value));
+    }
+
+    Font getFont() {
+        try {
+            return Font.valueOf(prefs.getString(KEY_FONT, Font.PRIMARY.name()));
+        } catch (IllegalArgumentException ex) {
+            return Font.PRIMARY;
+        }
+    }
+
+    void setFont(Font font) {
+        prefs.edit().putString(KEY_FONT, font.name()).apply();
     }
 
     public long getOffsetMs() {

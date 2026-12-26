@@ -19,7 +19,7 @@ private const val CONFIG_CLASS = "Lio/github/nekoouo/extension/netflix/dualsubs/
 @Suppress("unused")
 val dualOfficialSubtitlesPatch = bytecodePatch(
     name = "Dual Official Subtitles",
-    description = "Display two official Netflix subtitle tracks with adaptive line fitting and letterbox placement.",
+    description = "Display two official Netflix subtitle tracks with adaptive line fitting, relative positioning and matching typography.",
     default = true
 ) {
     compatibleWith(COMPATIBILITY_NETFLIX)
@@ -32,7 +32,7 @@ val dualOfficialSubtitlesPatch = bytecodePatch(
         // 1. Inject verified obfuscated symbol names into DualSubsConfig getters.
         val configClass = mutableClassDefBy(CONFIG_CLASS)
         val primary = PrimarySubtitleSymbolResolver(this)
-        val symbols = hooks.configMap + primary.resolve(hooks.pvvClass)
+        val symbols = hooks.configMap + primary.resolve()
         val getters = configClass.methods.filter { it.returnType == "Ljava/lang/String;" && it.parameterTypes.isEmpty() }
         if (getters.map { it.name }.toSet() != symbols.keys) throw PatchException("Incomplete DualSubsConfig mapping")
         symbols.forEach { (getterName, resolvedValue) ->

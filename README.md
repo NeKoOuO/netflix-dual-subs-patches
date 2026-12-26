@@ -4,9 +4,11 @@
 
 > Pure-Java Morphe extension + Kotlin patch bundle for displaying a second official Netflix subtitle track simultaneously via an independent overlay.
 
-在 Netflix「App 設定」點「雙官方字幕 / Dual Official Subtitles」，可切換開關並設定預設第二語言、位置、字體大小、底色不透明度與時間偏移。首次開啟時預設英文。
+在 Netflix「App 設定」點「雙官方字幕 / Dual Official Subtitles」，可切換開關並設定預設第二語言、位置、間距、相對字級、字型、底色不透明度與時間偏移。首次開啟時預設英文。
 
-播放時開啟「音訊與字幕」，點底部「雙字幕」選擇第二軌。播放器與 App 設定共用全部偏好。位置可選頂部、主字幕上方或主字幕下方。頂部和下方優先使用足夠高的影片黑邊。選 OFF 可關閉副字幕。
+播放時開啟「音訊與字幕」→「雙字幕」，直接在「雙官方字幕設定」選取本片的第二字幕軌。取消勾選「啟用雙官方字幕」即可關閉。播放器與 App 設定共用偏好。
+
+副字幕可放在頂部安全區，或貼齊主字幕上方、下方。間距預設 6dp，可調至 −24～80dp。字級以主字幕縮字前的大小為 100%，可調至 60%～150%。字型預設跟隨主字幕，也可指定無襯線、細體、粗體、襯線或等寬字型。
 
 ## 支援版本 / Supported Target
 

@@ -1,7 +1,7 @@
 /*
  * [INPUT]: Patch 解析的 DEX 符號
  * [OUTPUT]: 播放清單、Playgraph 與字幕層的反射名稱
- * [POS]: 播放、主字幕與影片幾何共用的符號表
+ * [POS]: 播放、主字幕與字幕畫筆共用的符號表
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 package io.github.nekoouo.extension.netflix.dualsubs;
@@ -63,15 +63,31 @@ public final class DualSubsConfig {
         return "";
     }
 
-    public static String videoContainer() {
+    public static String primaryPainters() {
         return "";
     }
 
-    public static String videoMode() {
+    public static String painterTop() {
         return "";
     }
 
-    public static String videoRatio() {
+    public static String painterLayout() {
+        return "";
+    }
+
+    public static String painterInset() {
+        return "";
+    }
+
+    public static String edgeType() {
+        return "";
+    }
+
+    public static String edgeColor() {
+        return "";
+    }
+
+    public static String foregroundColor() {
         return "";
     }
 

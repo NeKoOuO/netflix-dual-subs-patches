@@ -4,7 +4,7 @@
   "patches": [
     {
       "name": "Dual Official Subtitles",
-      "description": "Display two official Netflix subtitle tracks with adaptive line fitting and letterbox placement.",
+      "description": "Display two official Netflix subtitle tracks with adaptive line fitting, relative positioning and matching typography.",
       "default": true,
       "category": null,
       "compatiblePackages": [

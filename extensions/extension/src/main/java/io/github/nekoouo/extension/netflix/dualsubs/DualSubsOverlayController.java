@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 全域偏好、播放工作階段、字幕軌與下載回呼
- * [OUTPUT]: 選軌狀態、空清單診斷、主字幕啟用狀態與時間軸輪詢
+ * [OUTPUT]: 選軌狀態、空清單診斷、主字幕量測與時間軸輪詢
  * [POS]: 協調選單、字幕與播放生命週期
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -101,7 +101,7 @@ final class DualSubsOverlayController {
 
     void preparePrimary(View output) {
         boolean enabled = !activeTimeline.isEmpty() && activeTrackId != null && prefs != null && prefs.isEnabled();
-        PrimarySubtitleFlattener.prepare(output, hostRef.get(), enabled);
+        PrimarySubtitleFlattener.prepare(output, hostRef.get(), enabled, views);
     }
 
     private void setTimeline(SubtitleTimeline timeline) {
@@ -148,7 +148,7 @@ final class DualSubsOverlayController {
                     if (sessionRef.get() != null) {
                         tick();
                     }
-                    openTrackPicker();
+                    openPlayerSettings();
                 }
             }
         });
@@ -159,6 +159,7 @@ final class DualSubsOverlayController {
         mainHandler.removeCallbacks(pollRunnable);
         dialogs.dismiss();
         downloader.cancelPending();
+        views.resetPrimary();
         activePlayableId = -1L;
         autoLoadedForPlayable = false;
         activeTrackId = null;
@@ -232,6 +233,7 @@ final class DualSubsOverlayController {
     private void resetForNewPlayable(long newPlayableId) {
         dialogs.dismiss();
         downloader.cancelPending();
+        views.resetPrimary();
         activePlayableId = newPlayableId;
         autoLoadedForPlayable = false;
         activeTrackId = null;
@@ -368,28 +370,19 @@ final class DualSubsOverlayController {
         return null;
     }
 
-    private void openTrackPicker() {
+    private void openPlayerSettings() {
         final FrameLayout host = hostRef.get();
         final Object expectedSession = sessionRef.get();
         final long expectedPlayableId = activePlayableId;
         if (host == null) {
             return;
         }
-        dialogs.showTrackPicker(
-                DualSubsRuntime.playerContext(host),
-                new ArrayList<TrackSelector.TrackInfo>(cachedTracks),
-                prefs,
+        dialogs.showSettings(
+                DualSubsRuntime.playerContext(host), prefs, () -> views.applyStyle(host, prefs),
+                new ArrayList<>(cachedTracks),
                 activeTrackId == null ? "" : activeTrackId,
                 expectedSession == null ? "狀態：session=無 manifest=無 rawTracks=0 · 等待播放" : diagnostic,
                 new DualSubsDialogs.TrackPickerListener() {
-                    @Override
-                    public void onDisable() {
-                        if (isStalePickerCallback(expectedSession, expectedPlayableId)) {
-                            return;
-                        }
-                        disableSecondary();
-                    }
-
                     @Override
                     public void onSelect(TrackSelector.TrackInfo track) {
                         if (isStalePickerCallback(expectedSession, expectedPlayableId)) {
@@ -402,7 +395,7 @@ final class DualSubsOverlayController {
                     }
 
                     @Override
-                    public void onDefaultsChanged() {
+                    public void onEnabledChanged() {
                         if (!isStalePickerCallback(expectedSession, expectedPlayableId)) {
                             refreshDefaults();
                         }
@@ -413,11 +406,6 @@ final class DualSubsOverlayController {
     private boolean isStalePickerCallback(Object expectedSession, long expectedPlayableId) {
         return sessionRef.get() != expectedSession || activePlayableId != expectedPlayableId ||
                 NetflixBridge.getPlayableId(expectedSession) != expectedPlayableId;
-    }
-
-    private void disableSecondary() {
-        prefs.setEnabled(false);
-        clearSelection();
     }
 
     private void clearSelection() {
