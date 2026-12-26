@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Android Log
+ * [OUTPUT]: 雙字幕警告與例外訊息
+ * [POS]: 橋接層與下載器的日誌入口
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.util.Log;

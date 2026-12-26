@@ -1,5 +1,5 @@
 /*
- * [INPUT]: DualSubsConfig 與 ReflectionHelper
+ * [INPUT]: DualSubsConfig、PlaygraphBridge 與 ReflectionHelper
  * [OUTPUT]: 播放進度、字幕軌與 hydration 回呼
  * [POS]: 控制器存取 Netflix 物件的介面
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -59,6 +59,13 @@ public final class NetflixBridge {
             return -1L;
         }
         Long id = invokeLong(session, DualSubsConfig.sessionGetPlayableIdMethod());
+        if ((id == null || id <= 0L) && PlaygraphBridge.supports(session)) {
+            try {
+                return PlaygraphBridge.currentMovieId(session);
+            } catch (ReflectiveOperationException ignored) {
+                return -1L;
+            }
+        }
         return id == null ? -1L : id.longValue();
     }
 
@@ -67,7 +74,17 @@ public final class NetflixBridge {
             return null;
         }
         try {
-            Object cache = ReflectionHelper.readObjectField(session, DualSubsConfig.sessionManifestCacheField());
+            boolean graph = PlaygraphBridge.supports(session);
+            if (graph) {
+                try {
+                    Object manifest = PlaygraphBridge.manifest(session, playableId);
+                    if (manifest != null) return manifest;
+                } catch (ReflectiveOperationException ex) {
+                    DualSubsLog.w("Playgraph window unavailable, checking manifest cache", ex);
+                }
+            }
+            Object cache = graph ? PlaygraphBridge.cache(session)
+                    : ReflectionHelper.readObjectField(session, DualSubsConfig.sessionManifestCacheField());
             if (cache == null) {
                 return null;
             }
@@ -221,16 +238,28 @@ public final class NetflixBridge {
             String pbcId = ReflectionHelper.invokeStringMethod(manifest, DualSubsConfig.manifestGetPbcIdMethod());
             boolean isV3 = "v3".equals(ReflectionHelper.invokeStringMethodOrNull(
                     manifest, DualSubsConfig.manifestGetVersionMethod()));
-            String audioTrackId = resolveCurrentAudioTrackId(session, isV3);
-            String videoTrackId = resolveCurrentVideoTrackId(session, playableId, isV3);
-
-            Method factoryMethod = ReflectionHelper.findMethod(
-                    session.getClass(), DualSubsConfig.sessionManifestOptionsFactoryMethod(), long.class);
-            if (factoryMethod == null) {
-                notifyErrorOnMain(mainHandler, callback, "ManifestOptions factory missing");
-                return;
+            final String audioTrackId;
+            final String videoTrackId;
+            final Object options;
+            final Object client;
+            if (PlaygraphBridge.supports(session)) {
+                Object selection = PlaygraphBridge.selection(session, playableId);
+                audioTrackId = ReflectionHelper.readStringFieldOrNull(selection, DualSubsConfig.graphAudioId());
+                videoTrackId = ReflectionHelper.readStringFieldOrNull(selection, DualSubsConfig.videoTrackIdField());
+                options = PlaygraphBridge.options(session);
+                client = ReflectionHelper.readObjectField(PlaygraphBridge.player(session), DualSubsConfig.graphClient());
+            } else {
+                audioTrackId = resolveCurrentAudioTrackId(session, isV3);
+                videoTrackId = resolveCurrentVideoTrackId(session, playableId, isV3);
+                Method factory = ReflectionHelper.findMethod(
+                        session.getClass(), DualSubsConfig.sessionManifestOptionsFactoryMethod(), long.class);
+                if (factory == null) {
+                    notifyErrorOnMain(mainHandler, callback, "ManifestOptions factory missing");
+                    return;
+                }
+                options = factory.invoke(session, Long.valueOf(playableId));
+                client = ReflectionHelper.readObjectField(session, DualSubsConfig.sessionManifestClientField());
             }
-            final Object options = factoryMethod.invoke(session, Long.valueOf(playableId));
             Object rawMap = options == null
                     ? null
                     : ReflectionHelper.readObjectField(options, DualSubsConfig.manifestOptionsMapField());
@@ -247,7 +276,6 @@ public final class NetflixBridge {
                     Integer.valueOf(2), pbcId, null, videoTrackId, audioTrackId, targetTrackId);
             ((Map) rawMap).put(Long.valueOf(playableId), req);
 
-            final Object client = ReflectionHelper.readObjectField(session, DualSubsConfig.sessionManifestClientField());
             if (client == null) {
                 notifyErrorOnMain(mainHandler, callback, "ManifestClient is null");
                 return;

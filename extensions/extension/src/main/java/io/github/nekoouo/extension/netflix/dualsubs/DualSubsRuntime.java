@@ -1,6 +1,6 @@
 /*
- * [INPUT]: PlaylistVideoView 、語言選單 Window 與設定頁容器
- * [OUTPUT]: 播放、選單與設定頁靜態回呼
+ * [INPUT]: PlaylistVideoView、Canvas 字幕層、語言選單與設定頁容器
+ * [OUTPUT]: 播放、主字幕繪製、選單與設定頁靜態回呼
  * [POS]: 分派設定頁與全螢幕播放事件
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -63,6 +63,10 @@ public final class DualSubsRuntime {
                 }
             }
         });
+    }
+
+    public static void preparePrimarySubtitleDraw(View output) {
+        CONTROLLER.preparePrimary(output);
     }
 
     public static void onAppSettings(View content) {

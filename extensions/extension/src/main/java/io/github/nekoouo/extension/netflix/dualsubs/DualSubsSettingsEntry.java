@@ -34,7 +34,7 @@ final class DualSubsSettingsEntry {
         DualSubsDialogs dialogs = new DualSubsDialogs();
         Button entry = DualSubsDialogs.makeEntry(body.getContext(), TAG, "雙官方字幕 / Dual Official Subtitles");
         entry.setOnClickListener(view -> dialogs.showSettings(view.getContext(),
-                new DualSubsPrefs(view.getContext()), onChange, true));
+                new DualSubsPrefs(view.getContext()), onChange));
 
         // The host switches between horizontal and vertical layouts. Keep the row a sibling.
         FrameLayout.LayoutParams row = new FrameLayout.LayoutParams(

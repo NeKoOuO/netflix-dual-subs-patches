@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: TrackSelector 的下載候選與 HTTP 回應
+ * [OUTPUT]: 背景下載、格式解析與世代回呼
+ * [POS]: 控制器與兩種字幕解析器的連接層
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import java.io.ByteArrayOutputStream;

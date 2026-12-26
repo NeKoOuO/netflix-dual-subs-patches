@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 應用程式 SharedPreferences
- * [OUTPUT]: 雙字幕開關、預設語言、樣式與時間偏移
+ * [OUTPUT]: 雙字幕開關、預設語言、三種位置、樣式與時間偏移
  * [POS]: App 設定與播放器共用的持久化介面
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -17,6 +17,7 @@ public final class DualSubsPrefs {
 
     public static final int POS_TOP = 0;
     public static final int POS_BOTTOM_ABOVE_PRIMARY = 1;
+    public static final int POS_BOTTOM_BELOW_PRIMARY = 2;
 
     public static final int SIZE_SMALL_SP = 14;
     public static final int SIZE_MEDIUM_SP = 18;
@@ -84,12 +85,24 @@ public final class DualSubsPrefs {
 
     public int getPositionMode() {
         int mode = prefs.getInt(KEY_POSITION, POS_TOP);
-        return mode == POS_BOTTOM_ABOVE_PRIMARY ? POS_BOTTOM_ABOVE_PRIMARY : POS_TOP;
+        return validPosition(mode);
+    }
+
+    private static int validPosition(int mode) {
+        return mode == POS_BOTTOM_ABOVE_PRIMARY || mode == POS_BOTTOM_BELOW_PRIMARY ? mode : POS_TOP;
+    }
+
+    int nextPosition() {
+        switch (getPositionMode()) {
+            case POS_TOP: return POS_BOTTOM_ABOVE_PRIMARY;
+            case POS_BOTTOM_ABOVE_PRIMARY: return POS_BOTTOM_BELOW_PRIMARY;
+            default: return POS_TOP;
+        }
     }
 
     public void setPositionMode(int mode) {
         prefs.edit()
-                .putInt(KEY_POSITION, mode == POS_BOTTOM_ABOVE_PRIMARY ? POS_BOTTOM_ABOVE_PRIMARY : POS_TOP)
+                .putInt(KEY_POSITION, validPosition(mode))
                 .apply();
     }
 

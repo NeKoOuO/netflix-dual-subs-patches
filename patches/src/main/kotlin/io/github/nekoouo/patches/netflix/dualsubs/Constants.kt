@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Morphe Compatibility
+ * [OUTPUT]: Netflix 版本與 ABI 目標
+ * [POS]: DualSubsPatch 的相容性宣告
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.patches.netflix.dualsubs
 
 import app.morphe.patcher.patch.ApkFileType

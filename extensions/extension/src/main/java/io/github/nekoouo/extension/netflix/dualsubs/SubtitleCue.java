@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 起訖毫秒與文字
+ * [OUTPUT]: 可依時間排序的字幕片段
+ * [POS]: 解析器與時間軸的交換資料
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 /**

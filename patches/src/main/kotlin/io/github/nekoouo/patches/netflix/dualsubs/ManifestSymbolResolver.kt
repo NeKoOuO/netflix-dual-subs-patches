@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 工作階段與 hydration 指令
- * [OUTPUT]: 軌道與快取符號表
+ * [OUTPUT]: 播放清單、Playgraph 與字幕層符號表
  * [POS]: 解析 NetflixBridge 所需的內部名稱
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -183,7 +183,53 @@ internal object ManifestSymbolResolver {
             "sessionGetCurrentAudioTrackMethod" to audioPair.first,
             "audioTrackIdField" to audioPair.second,
             "sessionVideoTrackMapField" to videoTrackMapFieldRef.name
-        ) + resolveVideoFallback(context, kXqClass, upgradeInsns)
+        ) + resolveVideoFallback(context, kXqClass, upgradeInsns) + resolvePlaygraph(context)
+    }
+
+    // Pin the second session implementation and its native options contract to build 74920.
+    private fun resolvePlaygraph(context: BytecodePatchContext): Map<String, String> {
+        fun owner(name: String) = context.classDefByOrNull("Lo/$name;")
+            ?: throw PatchException("Missing Netflix type $name")
+        fun field(type: String, name: String, descriptor: String): String =
+            owner(type).instanceFields.singleOrNull { it.name == name && it.type == descriptor }?.name
+                ?: throw PatchException("Missing $type.$name: $descriptor")
+        fun method(type: String, name: String, signature: String): String =
+            owner(type).methods.singleOrNull { it.name == name && it.descriptorSignature() == signature }?.name
+                ?: throw PatchException("Missing $type.$name$signature")
+
+        method("kXx", "<init>", "(ZZLjava/lang/String;Lo/kaC;Ljava/lang/String;ZZLjava/lang/String;" +
+            "ZLjava/lang/String;Lcom/netflix/mediaclient/servicemgr/PlaybackCanvas;Ljava/lang/String;)V")
+        method("kYT", "D", "()J")
+        method("kYT", "G", "()J")
+        field("kar", "f", "Ljava/lang/String;")
+        return mapOf(
+            "graphSessionClass" to descriptorToJavaName(owner("kYT").type),
+            "manifestOptionsClass" to descriptorToJavaName(owner("kXx").type),
+            "graphPlayer" to field("kYT", "j", "Lo/kZd;"),
+            "graphStore" to field("kYT", "i", "Lo/lad;"),
+            "graphCache" to field("lad", "d", "Lo/kXt;"),
+            "graphReporter" to field("lad", "e", "Lo/kXy;"),
+            "graphParentId" to field("kXy", "q", "Ljava/lang/String;"),
+            "graphClient" to field("kZd", "g", "Lo/kXp;"),
+            "graphManifest" to field("laj", "d", "Lo/kJN;"),
+            "graphSelection" to field("laj", "a", "Lo/kar;"),
+            "graphAudioId" to field("kar", "a", "Ljava/lang/String;"),
+            "graphArgs" to field("kYT", "v", "Lo/kFj;"),
+            "graphMode" to field("kFj", "g", "Lo/llk;"),
+            "graphLanguage" to field("kFj", "h", "Lo/kaC;"),
+            "graphPin" to field("kFj", "c", "Ljava/lang/String;"),
+            "graphVertical" to field("kFj", "f", "Z"),
+            "graphKind" to field("llH", "e", "Ljava/lang/String;"),
+            "pvvSubtitleLayer" to field("klj", "ab", "Lo/klN;"),
+            "graphCurrent" to method("kZd", "d", "()Lo/laj;"),
+            "graphWindows" to method("kZd", "c", "()Ljava/util/ArrayList;"),
+            "graphPlaybackId" to method("kYT", "k", "()Ljava/lang/String;"),
+            "graphPreferClear" to method("llk", "j", "()Z"),
+            "graphSupportsLanguages" to method("llk", "m", "()Z"),
+            "graphCanvas" to method("llk", "o", "()Lcom/netflix/mediaclient/servicemgr/PlaybackCanvas;"),
+            "graphPlaybackKind" to method("llk", "d", "()Lo/llH;"),
+            "manifestMovieId" to method("kJN", "B", "()Ljava/lang/Long;"),
+        )
     }
 
     // On a v3 map miss the player reads session.p.a(playableId).w.f inside the monitor.

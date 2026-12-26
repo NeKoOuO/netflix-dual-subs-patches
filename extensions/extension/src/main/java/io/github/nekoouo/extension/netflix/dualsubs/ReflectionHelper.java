@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Netflix 物件與混淆符號
+ * [OUTPUT]: 沿繼承鏈查找欄位與方法
+ * [POS]: 播放橋接與字幕繪製共用的反射入口
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import java.lang.reflect.Field;

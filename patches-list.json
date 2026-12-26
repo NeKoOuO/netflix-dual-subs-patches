@@ -4,7 +4,7 @@
   "patches": [
     {
       "name": "Dual Official Subtitles",
-      "description": "Display a second official Netflix subtitle track simultaneously via an independent overlay without modifying native subtitle rendering.",
+      "description": "Display two official Netflix subtitle tracks with adaptive line fitting and letterbox placement.",
       "default": true,
       "category": null,
       "compatiblePackages": [

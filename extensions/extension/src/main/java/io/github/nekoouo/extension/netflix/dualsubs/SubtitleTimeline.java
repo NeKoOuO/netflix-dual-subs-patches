@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: SubtitleCue 清單與時間偏移
+ * [OUTPUT]: 依播放時間查找重疊字幕
+ * [POS]: 播放控制器查詢的時間索引
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import java.util.ArrayList;

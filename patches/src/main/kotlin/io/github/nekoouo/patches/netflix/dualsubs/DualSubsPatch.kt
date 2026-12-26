@@ -1,7 +1,7 @@
 /*
- * [INPUT]: SymbolResolver 與 extension.mpe
+ * [INPUT]: SymbolResolver、PrimarySubtitleSymbolResolver 與 extension.mpe
  * [OUTPUT]: Dual Official Subtitles 補丁
- * [POS]: 寫入設定並注入播放、選單與設定頁回呼
+ * [POS]: 寫入符號並注入播放、主字幕、選單與設定頁回呼
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 package io.github.nekoouo.patches.netflix.dualsubs
@@ -19,7 +19,7 @@ private const val CONFIG_CLASS = "Lio/github/nekoouo/extension/netflix/dualsubs/
 @Suppress("unused")
 val dualOfficialSubtitlesPatch = bytecodePatch(
     name = "Dual Official Subtitles",
-    description = "Display a second official Netflix subtitle track simultaneously via an independent overlay without modifying native subtitle rendering.",
+    description = "Display two official Netflix subtitle tracks with adaptive line fitting and letterbox placement.",
     default = true
 ) {
     compatibleWith(COMPATIBILITY_NETFLIX)
@@ -31,7 +31,11 @@ val dualOfficialSubtitlesPatch = bytecodePatch(
 
         // 1. Inject verified obfuscated symbol names into DualSubsConfig getters.
         val configClass = mutableClassDefBy(CONFIG_CLASS)
-        hooks.configMap.forEach { (getterName, resolvedValue) ->
+        val primary = PrimarySubtitleSymbolResolver(this)
+        val symbols = hooks.configMap + primary.resolve(hooks.pvvClass)
+        val getters = configClass.methods.filter { it.returnType == "Ljava/lang/String;" && it.parameterTypes.isEmpty() }
+        if (getters.map { it.name }.toSet() != symbols.keys) throw PatchException("Incomplete DualSubsConfig mapping")
+        symbols.forEach { (getterName, resolvedValue) ->
             val getter = configClass.methods.singleOrNull { m ->
                 m.name == getterName && m.parameterTypes.isEmpty() && m.returnType == "Ljava/lang/String;"
             } ?: throw PatchException("Missing DualSubsConfig getter: $getterName")
@@ -46,6 +50,12 @@ val dualOfficialSubtitlesPatch = bytecodePatch(
             }
             getter.replaceInstruction(0, "const-string v0, \"${escapeSmaliString(resolvedValue)}\"")
         }
+
+        // dispatchDraw uses more than 16 registers. The range form addresses p0 directly.
+        val draw = mutableClassDefBy(primary.draw.definingClass).methods.single {
+            it.name == primary.draw.name && it.parameterTypes == primary.draw.parameterTypes
+        }
+        draw.addInstruction(0, "invoke-static/range {p0 .. p0}, $RUNTIME_CLASS->preparePrimarySubtitleDraw(Landroid/view/View;)V")
 
         // 2. Hook PlaylistVideoView.setCurrentSession(session) right after writing this.g.
         val pvvMutable = mutableClassDefBy(hooks.pvvClass.type)

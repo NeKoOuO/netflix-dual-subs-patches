@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: WebVTT 文字與時間碼
+ * [OUTPUT]: 清除標記後的字幕片段
+ * [POS]: 下載器的 WebVTT 解析器
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import java.util.ArrayList;

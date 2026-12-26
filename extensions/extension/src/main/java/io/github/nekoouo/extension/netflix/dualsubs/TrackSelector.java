@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Netflix 字幕軌與語言偏好
+ * [OUTPUT]: 可顯示軌與排序後的下載候選
+ * [POS]: 橋接層與下載器共用的選軌規則
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import java.util.ArrayList;

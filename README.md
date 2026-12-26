@@ -1,12 +1,12 @@
 # Netflix Dual Official Subtitles (Morphe Patch)
 
-在 Netflix Android 全螢幕播放器上同時顯示第二條**官方原生字幕軌**，採用獨立 overlay 與背景字幕下載／hydration，完全不改寫原廠 `SubtitleView`、不碰主語言選擇邏輯，也不含任何 DRM 或防篡改繞過。
+在 Netflix Android 全螢幕播放器上同時顯示第二條**官方原生字幕軌**。副字幕由獨立圖層繪製。第二軌載入後，主副字幕各自合併水平文字並按可用寬度縮字。縮至原字級的 62% 仍超寬時自然換行。關閉副字幕即還原原廠主字幕。
 
 > Pure-Java Morphe extension + Kotlin patch bundle for displaying a second official Netflix subtitle track simultaneously via an independent overlay.
 
 在 Netflix「App 設定」點「雙官方字幕 / Dual Official Subtitles」，可切換開關並設定預設第二語言、位置、字體大小、底色不透明度與時間偏移。首次開啟時預設英文。
 
-播放時開啟「音訊與字幕」，點底部「雙字幕」選擇第二軌。選「設定」可調整位置、字體與時間。選 OFF 可關閉副字幕。
+播放時開啟「音訊與字幕」，點底部「雙字幕」選擇第二軌。播放器與 App 設定共用全部偏好。位置可選頂部、主字幕上方或主字幕下方。頂部和下方優先使用足夠高的影片黑邊。選 OFF 可關閉副字幕。
 
 ## 支援版本 / Supported Target
 
@@ -37,7 +37,7 @@ java -jar morphe-desktop-2.8.0-all.jar patch \
 
 - **100% 純 Java Extension**：套件 `io.github.nekoouo.extension.netflix.dualsubs`，ProGuard 僅保留自有套件，不含 Kotlin stdlib、Gson、OkHttp 或編譯期 annotation 類別。
 - **獨立儲存**：偏好設定使用獨立 `SharedPreferences("neko_netflix_dual_subs")`。
-- **零衝突 Hook**：只 hook `PlaylistVideoView`（並限制僅 `PlayerActivity` 宿主生效，忽略瀏覽頁預告片）、原廠語言選單 `oPN.d_()` 與 App 設定頁 `ppO.onCreate(Bundle)`；不觸碰 `SubtitleView` (`o.kGB.setCues`)、`nf_language_manager`、`elapsedRealtime` 超時邏輯或 `libkxguard.so`。
+- **注入位置**：全螢幕播放器 `PlaylistVideoView` 的工作階段與釋放方法、語言選單 `oPN.d_()`、設定頁 `ppO.onCreate(Bundle)` 和 `kGf.dispatchDraw(Canvas)` 入口。主字幕在 KazeXor 濾詞後才合併，略過設定預覽、點陣圖與直排 Cue。
 - **多格式與容錯**：支援 `webvtt-lssdh-ios8` → `imsc1.1` → `dfxp-ls-sdh`（排除 `nflx-cmisc` 點陣圖字幕、`nflx://dummy` 與 live `SegmentTemplate`），支援同 profile 多 CDN URL 與次優先 profile 自動 fallback、日文振假名 `tts:ruby="text"` 過濾、巢狀 `<div>` 偏移與 `CDATA` 區段。
 - **Patch-time 驗證**：所有混淆符號皆透過字串與結構指紋解析並注入 `DualSubsConfig`，改版失配時在 patch 期立即拋出 `PatchException`。
 

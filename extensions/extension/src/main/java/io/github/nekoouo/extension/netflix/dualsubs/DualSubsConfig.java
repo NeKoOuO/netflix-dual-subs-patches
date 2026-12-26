@@ -1,7 +1,7 @@
 /*
  * [INPUT]: Patch 解析的 DEX 符號
- * [OUTPUT]: 反射名稱
- * [POS]: NetflixBridge 的符號表
+ * [OUTPUT]: 播放清單、Playgraph 與字幕層的反射名稱
+ * [POS]: 播放、主字幕與影片幾何共用的符號表
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 package io.github.nekoouo.extension.netflix.dualsubs;
@@ -14,6 +14,66 @@ package io.github.nekoouo.extension.netflix.dualsubs;
 @SuppressWarnings("unused")
 public final class DualSubsConfig {
     private DualSubsConfig() {}
+
+    public static String primaryCues() {
+        return "";
+    }
+
+    public static String primarySize() {
+        return "";
+    }
+
+    public static String primaryStyle() {
+        return "";
+    }
+
+    public static String styleTypeface() {
+        return "";
+    }
+
+    public static String cueText() {
+        return "";
+    }
+
+    public static String cueBitmap() {
+        return "";
+    }
+
+    public static String cueVertical() {
+        return "";
+    }
+
+    public static String cueBuilder() {
+        return "";
+    }
+
+    public static String builderText() {
+        return "";
+    }
+
+    public static String builderWidth() {
+        return "";
+    }
+
+    public static String builderBuild() {
+        return "";
+    }
+
+    public static String previewClass() {
+        return "";
+    }
+
+    public static String videoContainer() {
+        return "";
+    }
+
+    public static String videoMode() {
+        return "";
+    }
+
+    public static String videoRatio() {
+        return "";
+    }
 
     public static String pvvSessionField() {
         return "";
@@ -112,6 +172,110 @@ public final class DualSubsConfig {
     }
 
     public static String videoTrackIdField() {
+        return "";
+    }
+
+    public static String graphSessionClass() {
+        return "";
+    }
+
+    public static String manifestOptionsClass() {
+        return "";
+    }
+
+    public static String graphPlayer() {
+        return "";
+    }
+
+    public static String graphStore() {
+        return "";
+    }
+
+    public static String graphCache() {
+        return "";
+    }
+
+    public static String graphReporter() {
+        return "";
+    }
+
+    public static String graphParentId() {
+        return "";
+    }
+
+    public static String graphClient() {
+        return "";
+    }
+
+    public static String graphManifest() {
+        return "";
+    }
+
+    public static String graphSelection() {
+        return "";
+    }
+
+    public static String graphAudioId() {
+        return "";
+    }
+
+    public static String graphArgs() {
+        return "";
+    }
+
+    public static String graphMode() {
+        return "";
+    }
+
+    public static String graphLanguage() {
+        return "";
+    }
+
+    public static String graphPin() {
+        return "";
+    }
+
+    public static String graphVertical() {
+        return "";
+    }
+
+    public static String graphKind() {
+        return "";
+    }
+
+    public static String pvvSubtitleLayer() {
+        return "";
+    }
+
+    public static String graphCurrent() {
+        return "";
+    }
+
+    public static String graphWindows() {
+        return "";
+    }
+
+    public static String graphPlaybackId() {
+        return "";
+    }
+
+    public static String graphPreferClear() {
+        return "";
+    }
+
+    public static String graphSupportsLanguages() {
+        return "";
+    }
+
+    public static String graphCanvas() {
+        return "";
+    }
+
+    public static String graphPlaybackKind() {
+        return "";
+    }
+
+    public static String manifestMovieId() {
         return "";
     }
 }

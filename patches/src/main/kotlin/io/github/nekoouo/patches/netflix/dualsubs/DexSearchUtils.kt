@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Morphe 位元碼與 dexlib2 指令
+ * [OUTPUT]: 類別、方法與欄位指紋查詢
+ * [POS]: 符號解析器共用的搜尋函式
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.patches.netflix.dualsubs
 
 import app.morphe.patcher.StringComparisonType

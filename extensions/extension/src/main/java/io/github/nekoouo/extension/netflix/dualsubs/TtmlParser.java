@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: TTML 文件與 XmlPullParser
+ * [OUTPUT]: 含時間偏移的字幕片段
+ * [POS]: 下載器的 XML 字幕解析器
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import org.xmlpull.v1.XmlPullParser;

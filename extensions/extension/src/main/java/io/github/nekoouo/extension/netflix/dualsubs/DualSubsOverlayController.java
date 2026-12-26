@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 全域偏好、播放工作階段、字幕軌與下載回呼
- * [OUTPUT]: 選軌狀態與時間軸輪詢
+ * [OUTPUT]: 選軌狀態、空清單診斷、主字幕啟用狀態與時間軸輪詢
  * [POS]: 協調選單、字幕與播放生命週期
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -35,6 +35,7 @@ final class DualSubsOverlayController {
     private boolean polling = false;
     private long activePlayableId = -1L;
     private boolean autoLoadedForPlayable = false;
+    private String diagnostic = "";
     private String activeTrackId = null;
     private SubtitleTimeline activeTimeline = SubtitleTimeline.EMPTY;
     private List<TrackSelector.TrackInfo> cachedTracks = new ArrayList<TrackSelector.TrackInfo>();
@@ -98,6 +99,17 @@ final class DualSubsOverlayController {
         sessionRef = new WeakReference<Object>(null);
     }
 
+    void preparePrimary(View output) {
+        boolean enabled = !activeTimeline.isEmpty() && activeTrackId != null && prefs != null && prefs.isEnabled();
+        PrimarySubtitleFlattener.prepare(output, hostRef.get(), enabled);
+    }
+
+    private void setTimeline(SubtitleTimeline timeline) {
+        boolean changed = activeTimeline.isEmpty() != timeline.isEmpty();
+        activeTimeline = timeline;
+        if (changed) PrimarySubtitleFlattener.refresh(!timeline.isEmpty());
+    }
+
     void refreshDefaults() {
         FrameLayout host = hostRef.get();
         Object session = sessionRef.get();
@@ -120,16 +132,22 @@ final class DualSubsOverlayController {
 
     void attachLanguageMenu(Window window) {
         FrameLayout host = hostRef.get();
-        if (host == null || sessionRef.get() == null ||
+        if (host == null ||
                 DualSubsRuntime.playerContext(host) != DualSubsRuntime.playerContext(window.getDecorView())) {
             return;
         }
         dialogs.addEntry(window, new View.OnClickListener() {
             @Override public void onClick(View view) {
                 FrameLayout current = hostRef.get();
-                if (current != null && sessionRef.get() != null &&
+                if (current != null &&
                         DualSubsRuntime.playerContext(current) == DualSubsRuntime.playerContext(view)) {
-                    tick();
+                    Object bound = NetflixBridge.getCurrentSession(current);
+                    if (bound != null && bound != sessionRef.get()) {
+                        attach(current, bound);
+                    }
+                    if (sessionRef.get() != null) {
+                        tick();
+                    }
                     openTrackPicker();
                 }
             }
@@ -144,7 +162,7 @@ final class DualSubsOverlayController {
         activePlayableId = -1L;
         autoLoadedForPlayable = false;
         activeTrackId = null;
-        activeTimeline = SubtitleTimeline.EMPTY;
+        setTimeline(SubtitleTimeline.EMPTY);
         cachedTracks = new ArrayList<TrackSelector.TrackInfo>();
         views.renderText("");
     }
@@ -166,17 +184,18 @@ final class DualSubsOverlayController {
         }
 
         long playableId = NetflixBridge.getPlayableId(session);
-        if (playableId > 0L && playableId != activePlayableId) {
+        if (playableId != activePlayableId) {
             resetForNewPlayable(playableId);
         }
-        if (activePlayableId > 0L && !autoLoadedForPlayable) {
-            Object manifest = NetflixBridge.getManifest(session, activePlayableId);
-            if (manifest != null) {
-                cachedTracks = TrackSelector.filterDisplayableTracks(NetflixBridge.readTracks(manifest));
-                if (!cachedTracks.isEmpty()) {
-                    autoLoadedForPlayable = true;
-                    tryAutoSelect(session, activePlayableId);
-                }
+        if (!autoLoadedForPlayable) {
+            Object manifest = NetflixBridge.getManifest(session, playableId);
+            List<TrackSelector.TrackInfo> raw = NetflixBridge.readTracks(manifest);
+            cachedTracks = TrackSelector.filterDisplayableTracks(raw);
+            if (!cachedTracks.isEmpty()) {
+                autoLoadedForPlayable = true;
+                tryAutoSelect(session, playableId);
+            } else {
+                diagnostic = emptyTrackStatus(session, playableId, manifest, raw);
             }
         }
         if (prefs != null && prefs.isEnabled() && !activeTimeline.isEmpty()) {
@@ -187,13 +206,36 @@ final class DualSubsOverlayController {
         }
     }
 
+    private static String emptyTrackStatus(Object session, long id, Object manifest,
+            List<TrackSelector.TrackInfo> raw) {
+        String reason;
+        if (id <= 0) {
+            reason = "播放 ID 尚未就緒";
+        } else if (manifest == null) {
+            reason = PlaygraphBridge.supports(session) ? "視窗與快取皆無資料" : "播放清單快取無資料";
+        } else if (raw.isEmpty()) {
+            reason = "字幕集合為空或讀取失敗";
+        } else {
+            int noId = 0;
+            int off = 0;
+            for (TrackSelector.TrackInfo track : raw) {
+                if (track.isNoneTrack) off++;
+                else if (track.newTrackId.isEmpty()) noId++;
+            }
+            reason = "關閉軌=" + off + " 缺ID=" + noId + " 無文字來源=" + (raw.size() - off - noId);
+        }
+        return "狀態：session=" + session.getClass().getSimpleName() + " id=" + id
+                + " manifest=" + (manifest == null ? "無" : manifest.getClass().getSimpleName())
+                + " rawTracks=" + raw.size() + " · " + reason;
+    }
+
     private void resetForNewPlayable(long newPlayableId) {
         dialogs.dismiss();
         downloader.cancelPending();
         activePlayableId = newPlayableId;
         autoLoadedForPlayable = false;
         activeTrackId = null;
-        activeTimeline = SubtitleTimeline.EMPTY;
+        setTimeline(SubtitleTimeline.EMPTY);
         cachedTracks = new ArrayList<TrackSelector.TrackInfo>();
         views.renderText("");
     }
@@ -219,7 +261,7 @@ final class DualSubsOverlayController {
         }
         final int gen = downloader.nextGeneration();
         activeTrackId = track.newTrackId;
-        activeTimeline = SubtitleTimeline.EMPTY;
+        setTimeline(SubtitleTimeline.EMPTY);
         views.renderText("");
 
         List<TrackSelector.DownloadCandidate> candidates = TrackSelector.pickDownloadCandidates(track);
@@ -264,7 +306,7 @@ final class DualSubsOverlayController {
                         if (cbGen != downloader.currentGeneration()) {
                             return;
                         }
-                        activeTimeline = timeline;
+                        setTimeline(timeline);
                     }
                 });
             }
@@ -286,7 +328,7 @@ final class DualSubsOverlayController {
             return;
         }
         DualSubsLog.w("Dual subtitle load failed: " + reason);
-        activeTimeline = SubtitleTimeline.EMPTY;
+        setTimeline(SubtitleTimeline.EMPTY);
         activeTrackId = null;
         if (notifyUser) {
             dialogs.showLoadError();
@@ -330,7 +372,7 @@ final class DualSubsOverlayController {
         final FrameLayout host = hostRef.get();
         final Object expectedSession = sessionRef.get();
         final long expectedPlayableId = activePlayableId;
-        if (host == null || expectedSession == null) {
+        if (host == null) {
             return;
         }
         dialogs.showTrackPicker(
@@ -338,6 +380,7 @@ final class DualSubsOverlayController {
                 new ArrayList<TrackSelector.TrackInfo>(cachedTracks),
                 prefs,
                 activeTrackId == null ? "" : activeTrackId,
+                expectedSession == null ? "狀態：session=無 manifest=無 rawTracks=0 · 等待播放" : diagnostic,
                 new DualSubsDialogs.TrackPickerListener() {
                     @Override
                     public void onDisable() {
@@ -359,10 +402,9 @@ final class DualSubsOverlayController {
                     }
 
                     @Override
-                    public void onStyleChanged() {
-                        FrameLayout currentHost = hostRef.get();
-                        if (currentHost != null) {
-                            views.applyStyle(currentHost, prefs);
+                    public void onDefaultsChanged() {
+                        if (!isStalePickerCallback(expectedSession, expectedPlayableId)) {
+                            refreshDefaults();
                         }
                     }
                 });
@@ -381,7 +423,7 @@ final class DualSubsOverlayController {
     private void clearSelection() {
         downloader.cancelPending();
         activeTrackId = null;
-        activeTimeline = SubtitleTimeline.EMPTY;
+        setTimeline(SubtitleTimeline.EMPTY);
         views.renderText("");
     }
 }

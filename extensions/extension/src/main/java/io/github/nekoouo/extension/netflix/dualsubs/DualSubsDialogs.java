@@ -1,6 +1,6 @@
 /*
  * [INPUT]: 語言選單 Window、App 設定與播放偏好
- * [OUTPUT]: 雙字幕入口、選軌與設定視窗
+ * [OUTPUT]: 雙字幕入口、零軌診斷、選軌與共用設定視窗
  * [POS]: 選單 UI 與控制器之間的事件橋接
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -40,7 +40,7 @@ final class DualSubsDialogs {
     interface TrackPickerListener {
         void onDisable();
         void onSelect(TrackSelector.TrackInfo track);
-        void onStyleChanged();
+        void onDefaultsChanged();
     }
 
     private static final String ENTRY_TAG = "neko_dual_subs_entry";
@@ -143,12 +143,13 @@ final class DualSubsDialogs {
             final List<TrackSelector.TrackInfo> tracks,
             final DualSubsPrefs prefs,
             final String activeTrackId,
+            final String diagnostic,
             final TrackPickerListener listener) {
         dismiss();
         CharSequence[] items = new CharSequence[tracks.size() + 1];
         items[0] = "OFF (關閉副字幕)";
-        int checked = 0;
-        boolean enabled = prefs != null && prefs.isEnabled();
+        boolean enabled = prefs.isEnabled();
+        int checked = enabled ? -1 : 0;
         for (int i = 0; i < tracks.size(); i++) {
             TrackSelector.TrackInfo t = tracks.get(i);
             items[i + 1] = t.displayLabel();
@@ -157,8 +158,18 @@ final class DualSubsDialogs {
             }
         }
         try {
-            remember(new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Dual Official Subtitles")
+            AlertDialog.Builder builder = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+            if (tracks.isEmpty()) {
+                DualSubsLog.w(diagnostic);
+                TextView status = makeOption(builder.getContext(), diagnostic);
+                status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                status.setTextIsSelectable(true);
+                builder.setView(status);
+            }
+            String title = enabled && checked < 0
+                    ? "雙官方字幕已啟用 · " + prefs.getPreferredLanguage()
+                    : "Dual Official Subtitles";
+            remember(builder.setTitle(title)
                     .setSingleChoiceItems(items, checked, new DialogInterface.OnClickListener() {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
@@ -174,7 +185,7 @@ final class DualSubsDialogs {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
                             dialog.dismiss();
-                            showSettings(ctx, prefs, listener::onStyleChanged, false);
+                            showSettings(ctx, prefs, listener::onDefaultsChanged);
                         }
                     })
                     .setNegativeButton("取消", null)
@@ -184,7 +195,7 @@ final class DualSubsDialogs {
         }
     }
 
-    void showSettings(Context ctx, DualSubsPrefs prefs, Runnable onChange, boolean global) {
+    void showSettings(Context ctx, DualSubsPrefs prefs, Runnable onChange) {
         if (prefs == null) {
             return;
         }
@@ -198,16 +209,12 @@ final class DualSubsDialogs {
         int pad = dp(ctx, 16);
         layout.setPadding(pad, pad, pad, pad);
 
-        if (global) {
-            addDefaults(layout, prefs, onChange);
-        }
+        addDefaults(layout, prefs, onChange);
         final TextView posBtn = makeOption(ctx, "位置: " + positionLabel(prefs.getPositionMode()));
         posBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                int next = prefs.getPositionMode() == DualSubsPrefs.POS_TOP
-                        ? DualSubsPrefs.POS_BOTTOM_ABOVE_PRIMARY
-                        : DualSubsPrefs.POS_TOP;
+                int next = prefs.nextPosition();
                 prefs.setPositionMode(next);
                 posBtn.setText("位置: " + positionLabel(next));
                 onChange.run();
@@ -346,7 +353,11 @@ final class DualSubsDialogs {
     }
 
     private static String positionLabel(int mode) {
-        return mode == DualSubsPrefs.POS_TOP ? "頂部" : "底部主字幕上方";
+        switch (mode) {
+            case DualSubsPrefs.POS_BOTTOM_ABOVE_PRIMARY: return "主字幕上方";
+            case DualSubsPrefs.POS_BOTTOM_BELOW_PRIMARY: return "主字幕下方";
+            default: return "頂部";
+        }
     }
 
     private static String sizeLabel(int sp) {
