@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 應用程式 SharedPreferences
+ * [OUTPUT]: 雙字幕開關、預設語言、樣式與時間偏移
+ * [POS]: App 設定與播放器共用的持久化介面
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.content.Context;
@@ -18,6 +24,9 @@ public final class DualSubsPrefs {
 
     public static final long OFFSET_STEP_MS = 250L;
 
+    static final String DEFAULT_LANGUAGE = "en";
+    private static final String KEY_OPACITY = "background_opacity";
+    private static final int DEFAULT_OPACITY = 67;
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_PREFERRED_LANG = "preferred_language";
     private static final String KEY_PREFER_SDH = "prefer_sdh";
@@ -37,7 +46,23 @@ public final class DualSubsPrefs {
     }
 
     public void setEnabled(boolean enabled) {
-        prefs.edit().putBoolean(KEY_ENABLED, enabled).apply();
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(KEY_ENABLED, enabled);
+        if (enabled && getPreferredLanguage().isEmpty()) {
+            editor.putString(KEY_PREFERRED_LANG, DEFAULT_LANGUAGE);
+        }
+        editor.apply();
+    }
+
+    void setDefaultLanguage(String language) {
+        prefs.edit().putString(KEY_PREFERRED_LANG, language).apply();
+    }
+
+    int getOpacity() {
+        return Math.max(0, Math.min(100, prefs.getInt(KEY_OPACITY, DEFAULT_OPACITY)));
+    }
+
+    void setOpacity(int percent) {
+        prefs.edit().putInt(KEY_OPACITY, Math.max(0, Math.min(100, percent))).apply();
     }
 
     public String getPreferredLanguage() {

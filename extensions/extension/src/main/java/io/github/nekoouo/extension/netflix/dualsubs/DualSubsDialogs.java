@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 語言選單 Window 與播放偏好
+ * [INPUT]: 語言選單 Window、App 設定與播放偏好
  * [OUTPUT]: 雙字幕入口、選軌與設定視窗
  * [POS]: 選單 UI 與控制器之間的事件橋接
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -10,17 +10,26 @@ import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * AlertDialog builders for track selection and overlay settings using a device-default
@@ -53,6 +62,17 @@ final class DualSubsDialogs {
         }
     }
 
+    static Button makeEntry(Context context, String tag, String title) {
+        Button button = new Button(context);
+        button.setTag(tag);
+        button.setAllCaps(false);
+        button.setText(title);
+        button.setTextColor(Color.WHITE);
+        button.setBackground(new ColorDrawable(0xFF242424));
+        button.setMinHeight(dp(context, ROW_HEIGHT_DP));
+        return button;
+    }
+
     void addEntry(Window window, View.OnClickListener listener) {
         View content = window.findViewById(android.R.id.content);
         if (!(content instanceof FrameLayout) || content.findViewWithTag(ENTRY_TAG) != null) {
@@ -63,11 +83,7 @@ final class DualSubsDialogs {
             DualSubsLog.w("Missing language dialog content");
             return;
         }
-        final Button entry = new Button(root.getContext());
-        entry.setTag(ENTRY_TAG);
-        entry.setText("雙字幕");
-        entry.setTextColor(Color.WHITE);
-        entry.setBackgroundColor(0xFF242424);
+        final Button entry = makeEntry(root.getContext(), ENTRY_TAG, "雙字幕");
         entry.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 entry.setText("雙字幕");
@@ -158,7 +174,7 @@ final class DualSubsDialogs {
                         @Override
                         public void onClick(DialogInterface dialog, int which) {
                             dialog.dismiss();
-                            showSettings(ctx, prefs, listener);
+                            showSettings(ctx, prefs, listener::onStyleChanged, false);
                         }
                     })
                     .setNegativeButton("取消", null)
@@ -168,15 +184,23 @@ final class DualSubsDialogs {
         }
     }
 
-    private void showSettings(final Context ctx, final DualSubsPrefs prefs, final TrackPickerListener listener) {
+    void showSettings(Context ctx, DualSubsPrefs prefs, Runnable onChange, boolean global) {
         if (prefs == null) {
             return;
         }
+        dismiss();
+        AlertDialog.Builder builder = new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert);
+        ctx = builder.getContext();
+        ScrollView scroll = new ScrollView(ctx);
         LinearLayout layout = new LinearLayout(ctx);
+        scroll.addView(layout);
         layout.setOrientation(LinearLayout.VERTICAL);
         int pad = dp(ctx, 16);
         layout.setPadding(pad, pad, pad, pad);
 
+        if (global) {
+            addDefaults(layout, prefs, onChange);
+        }
         final TextView posBtn = makeOption(ctx, "位置: " + positionLabel(prefs.getPositionMode()));
         posBtn.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -186,7 +210,7 @@ final class DualSubsDialogs {
                         : DualSubsPrefs.POS_TOP;
                 prefs.setPositionMode(next);
                 posBtn.setText("位置: " + positionLabel(next));
-                listener.onStyleChanged();
+                onChange.run();
             }
         });
         layout.addView(posBtn);
@@ -201,10 +225,20 @@ final class DualSubsDialogs {
                         : (cur == DualSubsPrefs.SIZE_MEDIUM_SP ? DualSubsPrefs.SIZE_LARGE_SP : DualSubsPrefs.SIZE_SMALL_SP);
                 prefs.setTextSizeSp(next);
                 sizeBtn.setText("字體大小: " + sizeLabel(next));
-                listener.onStyleChanged();
+                onChange.run();
             }
         });
         layout.addView(sizeBtn);
+
+        TextView opacity = makeOption(ctx, opacityLabel(prefs));
+        opacity.setOnClickListener(view -> {
+            int current = prefs.getOpacity();
+            int next = current >= 100 ? 0 : (current / 25 + 1) * 25;
+            prefs.setOpacity(next);
+            opacity.setText(opacityLabel(prefs));
+            onChange.run();
+        });
+        layout.addView(opacity);
 
         final TextView offsetLabel = makeOption(ctx, "時間微調: " + formatOffset(prefs.getOffsetMs()));
         LinearLayout offsetRow = new LinearLayout(ctx);
@@ -217,14 +251,63 @@ final class DualSubsDialogs {
         layout.addView(offsetRow);
 
         try {
-            remember(new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Dual Subtitles 設定")
-                    .setView(layout)
+            remember(builder.setTitle("雙官方字幕設定")
+                    .setView(scroll)
                     .setPositiveButton("完成", null)
                     .show());
         } catch (Throwable t) {
             DualSubsLog.w("showSettings failed", t);
         }
+    }
+
+    private static String opacityLabel(DualSubsPrefs prefs) {
+        return "底色不透明度: " + prefs.getOpacity() + "%";
+    }
+
+    private static void addDefaults(LinearLayout layout, DualSubsPrefs prefs, Runnable onChange) {
+        Context ctx = layout.getContext();
+        CheckBox enabled = new CheckBox(ctx);
+        enabled.setText("啟用雙官方字幕");
+        enabled.setTextColor(Color.WHITE);
+        enabled.setChecked(prefs.isEnabled());
+        enabled.setOnCheckedChangeListener((button, checked) -> {
+            prefs.setEnabled(checked);
+            onChange.run();
+        });
+        layout.addView(enabled);
+        layout.addView(makeOption(ctx, "預設第二語言"));
+        List<String> codes = new ArrayList<>(Arrays.asList(
+                DualSubsPrefs.DEFAULT_LANGUAGE, "zh-Hant", "zh-Hans", "ja", "ko", "es", "fr", "de",
+                "it", "pt-BR", "pt-PT", "nl", "pl", "tr", "ar", "hi", "th", "vi", "id", "ms",
+                "da", "sv", "no", "fi", "cs", "el", "he", "hu", "ro", "uk", "ru", "fil"));
+        String saved = prefs.getPreferredLanguage();
+        if (!saved.isEmpty() && !codes.contains(saved)) {
+            codes.add(saved);
+        }
+        List<String> names = new ArrayList<>();
+        for (String code : codes) {
+            names.add(Locale.forLanguageTag(code.replace('_', '-')).getDisplayName(Locale.TAIWAN));
+        }
+        Spinner languages = new Spinner(ctx);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(ctx, android.R.layout.simple_spinner_item, names);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        languages.setAdapter(adapter);
+        int initial = Math.max(0, codes.indexOf(saved));
+        languages.setSelection(initial);
+        languages.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private int previous = initial;
+
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (previous != position) {
+                    previous = position;
+                    prefs.setDefaultLanguage(codes.get(position));
+                    onChange.run();
+                }
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        layout.addView(languages);
     }
 
     private static TextView makeOffsetButton(

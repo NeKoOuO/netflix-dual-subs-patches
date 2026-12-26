@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 播放工作階段、字幕軌與下載回呼
+ * [INPUT]: 全域偏好、播放工作階段、字幕軌與下載回呼
  * [OUTPUT]: 選軌狀態與時間軸輪詢
  * [POS]: 協調選單、字幕與播放生命週期
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -96,6 +96,26 @@ final class DualSubsOverlayController {
         views.detach();
         hostRef = new WeakReference<FrameLayout>(null);
         sessionRef = new WeakReference<Object>(null);
+    }
+
+    void refreshDefaults() {
+        FrameLayout host = hostRef.get();
+        Object session = sessionRef.get();
+        if (host == null || session == null) {
+            return;
+        }
+        views.applyStyle(host, prefs);
+        if (!prefs.isEnabled()) {
+            clearSelection();
+            return;
+        }
+        TrackSelector.TrackInfo match = TrackSelector.selectPreferredTrack(
+                cachedTracks, prefs.getPreferredLanguage(), prefs.isPreferSdh());
+        if (match == null) {
+            clearSelection();
+        } else if (!match.newTrackId.equals(activeTrackId)) {
+            loadTrack(session, activePlayableId, match, false);
+        }
     }
 
     void attachLanguageMenu(Window window) {
@@ -354,10 +374,12 @@ final class DualSubsOverlayController {
     }
 
     private void disableSecondary() {
+        prefs.setEnabled(false);
+        clearSelection();
+    }
+
+    private void clearSelection() {
         downloader.cancelPending();
-        if (prefs != null) {
-            prefs.setEnabled(false);
-        }
         activeTrackId = null;
         activeTimeline = SubtitleTimeline.EMPTY;
         views.renderText("");

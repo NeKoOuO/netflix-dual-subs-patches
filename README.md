@@ -4,6 +4,8 @@
 
 > Pure-Java Morphe extension + Kotlin patch bundle for displaying a second official Netflix subtitle track simultaneously via an independent overlay.
 
+在 Netflix「App 設定」點「雙官方字幕 / Dual Official Subtitles」，可切換開關並設定預設第二語言、位置、字體大小、底色不透明度與時間偏移。首次開啟時預設英文。
+
 播放時開啟「音訊與字幕」，點底部「雙字幕」選擇第二軌。選「設定」可調整位置、字體與時間。選 OFF 可關閉副字幕。
 
 ## 支援版本 / Supported Target
@@ -35,17 +37,19 @@ java -jar morphe-desktop-2.8.0-all.jar patch \
 
 - **100% 純 Java Extension**：套件 `io.github.nekoouo.extension.netflix.dualsubs`，ProGuard 僅保留自有套件，不含 Kotlin stdlib、Gson、OkHttp 或編譯期 annotation 類別。
 - **獨立儲存**：偏好設定使用獨立 `SharedPreferences("neko_netflix_dual_subs")`。
-- **零衝突 Hook**：只 hook `PlaylistVideoView`（並限制僅 `PlayerActivity` 宿主生效，忽略瀏覽頁預告片）與原廠語言選單 `oPN.d_()`；不觸碰 `SubtitleView` (`o.kGB.setCues`)、`nf_language_manager`、`elapsedRealtime` 超時邏輯或 `libkxguard.so`。
+- **零衝突 Hook**：只 hook `PlaylistVideoView`（並限制僅 `PlayerActivity` 宿主生效，忽略瀏覽頁預告片）、原廠語言選單 `oPN.d_()` 與 App 設定頁 `ppO.onCreate(Bundle)`；不觸碰 `SubtitleView` (`o.kGB.setCues`)、`nf_language_manager`、`elapsedRealtime` 超時邏輯或 `libkxguard.so`。
 - **多格式與容錯**：支援 `webvtt-lssdh-ios8` → `imsc1.1` → `dfxp-ls-sdh`（排除 `nflx-cmisc` 點陣圖字幕、`nflx://dummy` 與 live `SegmentTemplate`），支援同 profile 多 CDN URL 與次優先 profile 自動 fallback、日文振假名 `tts:ruby="text"` 過濾、巢狀 `<div>` 偏移與 `CDATA` 區段。
 - **Patch-time 驗證**：所有混淆符號皆透過字串與結構指紋解析並注入 `DualSubsConfig`，改版失配時在 patch 期立即拋出 `PatchException`。
 
 ## 建置與測試 / Build & Test
 
-需要 JDK 17+（本機驗證使用 Android Studio JBR 25）：
+需要 JDK 17+ 與 Android SDK。將 ANDROID_HOME 指向 SDK 根目錄。本機驗證使用 Android Studio JBR 25。
 
 ```bash
-./gradlew clean test :patches:generatePatchesList --no-daemon
+./gradlew clean test :patches:buildAndroid :patches:generatePatchesList --no-daemon
 ```
+
+Gradle 在 D8 打包後檢查補丁索引、Manifest、根目錄 classes.dex 與 extensions/extension.mpe。
 
 產出檔案：
 - `patches/build/libs/patches-1.0.0.mpp`
@@ -53,6 +57,7 @@ java -jar morphe-desktop-2.8.0-all.jar patch \
 
 ## 已知限制 / Known Limitations
 
-- 目前僅完成離線 JUnit 測試、R8/AnimalSniffer API 26 檢查、混打實測與反編譯靜態抽驗；尚未在實體裝置／模擬器上完成實際播放、線上字幕下載與 UI 互動驗證。
+- 補丁宣告 Patcher-Version 2.9.0。手機端建議使用內建 Patcher 2.9.0 以上的 Morphe Manager。
+- UI 與本機字幕下載已通過 Robolectric 模擬。手機匯入、實際串流與線上字幕仍待真機驗證。
 - 若未來 Netflix 升級導致內部結構變動，patch 期會 fail-fast 拒絕套用，需同步更新指紋與目標版本。
 - 本專案為 GPLv3 授權，僅提供 patch 邏輯，不含任何 Netflix 原始碼或 APK。

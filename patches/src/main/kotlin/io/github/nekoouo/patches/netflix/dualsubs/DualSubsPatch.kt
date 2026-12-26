@@ -1,7 +1,7 @@
 /*
  * [INPUT]: SymbolResolver 與 extension.mpe
  * [OUTPUT]: Dual Official Subtitles 補丁
- * [POS]: 寫入設定並注入播放與選單回呼
+ * [POS]: 寫入設定並注入播放、選單與設定頁回呼
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 package io.github.nekoouo.patches.netflix.dualsubs
@@ -73,6 +73,15 @@ val dualOfficialSubtitlesPatch = bytecodePatch(
         releaseMMutable.addInstruction(
             0,
             "invoke-static {p0}, $RUNTIME_CLASS->onViewReleased(Ljava/lang/Object;)V"
+        )
+
+        val settings = mutableClassDefBy(hooks.settingsCreate.definingClass)
+        val create = settings.methods.single { method ->
+            method.name == hooks.settingsCreate.name && method.parameterTypes == hooks.settingsCreate.parameterTypes
+        }
+        create.addInstruction(
+            hooks.settingsInsetsIndex + 1,
+            "invoke-static {v${hooks.settingsViewRegister}}, $RUNTIME_CLASS->onAppSettings(Landroid/view/View;)V"
         )
 
         val dialog = mutableClassDefBy(hooks.dialogMethod.definingClass)

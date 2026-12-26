@@ -1,7 +1,7 @@
 /*
- * [INPUT]: PlaylistVideoView 與語言選單 Window
- * [OUTPUT]: 播放與選單的靜態回呼
- * [POS]: 核對 PlayerActivity 後分派至控制器
+ * [INPUT]: PlaylistVideoView 、語言選單 Window 與設定頁容器
+ * [OUTPUT]: 播放、選單與設定頁靜態回呼
+ * [POS]: 分派設定頁與全螢幕播放事件
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 package io.github.nekoouo.extension.netflix.dualsubs;
@@ -63,6 +63,14 @@ public final class DualSubsRuntime {
                 }
             }
         });
+    }
+
+    public static void onAppSettings(View content) {
+        try {
+            DualSubsSettingsEntry.attach(content, CONTROLLER::refreshDefaults);
+        } catch (Throwable t) {
+            DualSubsLog.w("onAppSettings failed", t);
+        }
     }
 
     public static void onLanguageDialog(Window window) {

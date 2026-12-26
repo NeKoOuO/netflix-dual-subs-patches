@@ -1,5 +1,5 @@
 /*
- * [INPUT]: 影片容器、樣式與時間軸文字
+ * [INPUT]: 影片容器、樣式、底色透明度與時間軸文字
  * [OUTPUT]: 字幕 TextView 與安全邊距
  * [POS]: 播放器的副字幕繪製層
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
@@ -69,7 +69,7 @@ final class DualSubsOverlayViews {
             int padV = DualSubsDialogs.dp(ctx, 4);
             tv.setPadding(padH, padV, padH, padV);
             GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xAA000000);
+            bg.setColor(Color.BLACK);
             bg.setCornerRadius(DualSubsDialogs.dp(ctx, 6));
             tv.setBackground(bg);
             tv.setVisibility(View.GONE);
@@ -104,6 +104,7 @@ final class DualSubsOverlayViews {
             return;
         }
         if (subtitleView != null) {
+            subtitleView.getBackground().setAlpha(prefs.getOpacity() * 255 / 100);
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getTextSizeSp());
             subtitleView.setLayoutParams(createSubtitleLayoutParams(host, prefs));
         }

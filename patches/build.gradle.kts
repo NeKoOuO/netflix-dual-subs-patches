@@ -1,3 +1,12 @@
+/*
+ * [INPUT]: Morphe Gradle 外掛、補丁類別與 Java 擴充
+ * [OUTPUT]: Android MPP、API 稽核與補丁清單
+ * [POS]: patches 的建置與發佈入口
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.jar.JarFile
 import com.android.tools.r8.CompilationMode
 import com.android.tools.r8.D8
 import com.android.tools.r8.D8Command
@@ -109,9 +118,44 @@ tasks {
         dependsOn(checkAndroidApi)
     }
 
-    // buildAndroid does not depend on check.
+    // The plugin writes D8 output back into the same archive produced by jar.
+    val verifyAndroidBundle = register("verifyAndroidBundle") {
+        group = "verification"
+        dependsOn("buildAndroid")
+        inputs.file(patchesFile)
+        doLast {
+            JarFile(patchesFile.get().asFile).use { bundle ->
+                check(!bundle.manifest?.mainAttributes?.getValue("Patcher-Version").isNullOrBlank()) {
+                    "Missing Morphe Patcher-Version"
+                }
+                val index = bundle.getJarEntry("META-INF/morphe/patch-classes")
+                check(index != null && bundle.getInputStream(index).bufferedReader().useLines { lines ->
+                    lines.any { it == "io.github.nekoouo.patches.netflix.dualsubs.DualSubsPatchKt" }
+                }) { "Missing Dual Official Subtitles in Morphe patch index" }
+                for (name in listOf("classes.dex", "extensions/extension.mpe")) {
+                    val entry = bundle.entries().asSequence().singleOrNull { it.name == name }
+                        ?: error("Expected one $name in Android bundle")
+                    val header = bundle.getInputStream(entry).use { it.readNBytes(112) }
+                    check(header.size == 112) { "Truncated DEX header in $name" }
+                    val magic = String(header, 0, 8, Charsets.US_ASCII)
+                    check(magic in setOf("dex\n035\u0000", "dex\n037\u0000", "dex\n038\u0000")) {
+                        "Invalid or unsupported Android DEX header in $name"
+                    }
+                    val dex = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                    // DEX file_size and class_defs_size.
+                    check(dex.getInt(32).toLong() == entry.size && dex.getInt(96) > 0) {
+                        "Truncated or empty DEX in $name"
+                    }
+                }
+            }
+        }
+    }
+    jar { finalizedBy(verifyAndroidBundle) }
+    assemble { dependsOn(verifyAndroidBundle) }
+
     named("buildAndroid") {
         dependsOn(checkAndroidApi)
+        finalizedBy(verifyAndroidBundle)
     }
 
     // Used by gradle-semantic-release-plugin.

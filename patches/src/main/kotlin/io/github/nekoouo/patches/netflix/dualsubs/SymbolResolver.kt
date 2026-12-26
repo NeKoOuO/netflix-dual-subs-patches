@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Netflix DEX 與 ManifestSymbolResolver
- * [OUTPUT]: 播放方法與語言視窗暫存器
+ * [OUTPUT]: 播放、語言視窗與設定頁注入位置
  * [POS]: 定位 DualSubsPatch 的注入點
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -23,6 +23,9 @@ internal data class ResolvedHooks(
     val setCurrentSessionIputIndex: Int,
     val releaseMethodE: Method,
     val releaseMethodM: Method,
+    val settingsCreate: Method,
+    val settingsInsetsIndex: Int,
+    val settingsViewRegister: Int,
     val dialogMethod: Method,
     val windowLayoutIndex: Int,
     val windowRegister: Int,
@@ -110,6 +113,24 @@ internal object SymbolResolver {
         } ?: throw PatchException("Expected one language dialog Window.setLayout(II)V")
         val layout = instructions[layoutIndex] as FiveRegisterInstruction
 
+        // Both settings variants apply insets to the same LinearLayout in onCreate.
+        val settings = context.findUniqueClassByStrings(
+            "com.netflix.mediaclient.intent.action.NOTIFY_CELLULAR_DATA_USAGE_CHANGED",
+            "nf.bw_save", "SettingsActivity"
+        )
+        val create = settings.methods.singleOrNull { method ->
+            method.name == "onCreate" && method.returnType == "V" &&
+                method.parameterTypes.singleOrNull()?.toString() == "Landroid/os/Bundle;" &&
+                method.callsMethod { it.name == "findViewById" }
+        } ?: throw PatchException("Missing settings Activity.onCreate(Bundle)")
+        val setup = create.instructionsOrThrow()
+        val insetsIndex = setup.indices.singleOrNull { index ->
+            val instruction = setup[index]
+            val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            instruction.opcode == Opcode.INVOKE_VIRTUAL && ref?.definingClass == "Landroid/view/View;" &&
+                ref.name == "requestApplyInsets" && ref.descriptorSignature() == "()V"
+        } ?: throw PatchException("Expected one settings View.requestApplyInsets()")
+
         // 3. Manifest / hydration config map
         val configMap = linkedMapOf(
             "pvvSessionField" to pvvSessionField,
@@ -123,6 +144,9 @@ internal object SymbolResolver {
             setCurrentSessionIputIndex = iputIndex,
             releaseMethodE = releaseMethodE,
             releaseMethodM = releaseMethodM,
+            settingsCreate = create,
+            settingsInsetsIndex = insetsIndex,
+            settingsViewRegister = (setup[insetsIndex] as FiveRegisterInstruction).registerC,
             dialogMethod = dialogMethod,
             windowLayoutIndex = layoutIndex,
             windowRegister = layout.registerC,
