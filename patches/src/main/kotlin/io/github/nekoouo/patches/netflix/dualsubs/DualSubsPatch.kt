@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: SymbolResolver 與 extension.mpe
+ * [OUTPUT]: Dual Official Subtitles 補丁
+ * [POS]: 寫入設定並注入播放與選單回呼
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.patches.netflix.dualsubs
 
 import app.morphe.patcher.extensions.InstructionExtensions.addInstruction
@@ -69,14 +75,13 @@ val dualOfficialSubtitlesPatch = bytecodePatch(
             "invoke-static {p0}, $RUNTIME_CLASS->onViewReleased(Ljava/lang/Object;)V"
         )
 
-        // 4. Hook controls-woken event (oBM.bq()), avoiding elapsedRealtime timeout logic.
-        val oBmMutable = mutableClassDefBy(hooks.controlsOwnerClass.type)
-        val wokenMutable = oBmMutable.methods.first { m ->
-            m.name == hooks.controlsWokenMethod.name && m.parameterTypes.isEmpty() && m.returnType == "V"
+        val dialog = mutableClassDefBy(hooks.dialogMethod.definingClass)
+        val setup = dialog.methods.single { method ->
+            method.name == hooks.dialogMethod.name && method.parameterTypes.isEmpty() && method.returnType == "V"
         }
-        wokenMutable.addInstruction(
-            0,
-            "invoke-static {}, $RUNTIME_CLASS->onControlsWoken()V"
+        setup.addInstruction(
+            hooks.windowLayoutIndex + 1,
+            "invoke-static {v${hooks.windowRegister}}, $RUNTIME_CLASS->onLanguageDialog(Landroid/view/Window;)V"
         )
     }
 }

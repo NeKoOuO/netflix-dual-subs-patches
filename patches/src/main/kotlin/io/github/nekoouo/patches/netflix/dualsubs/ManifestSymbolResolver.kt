@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 工作階段與 hydration 指令
+ * [OUTPUT]: 軌道與快取符號表
+ * [POS]: 解析 NetflixBridge 所需的內部名稱
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.patches.netflix.dualsubs
 
 import app.morphe.patcher.patch.BytecodePatchContext
@@ -177,6 +183,33 @@ internal object ManifestSymbolResolver {
             "sessionGetCurrentAudioTrackMethod" to audioPair.first,
             "audioTrackIdField" to audioPair.second,
             "sessionVideoTrackMapField" to videoTrackMapFieldRef.name
+        ) + resolveVideoFallback(context, kXqClass, upgradeInsns)
+    }
+
+    // On a v3 map miss the player reads session.p.a(playableId).w.f inside the monitor.
+    private fun resolveVideoFallback(
+        context: BytecodePatchContext,
+        session: ClassDef,
+        instructions: List<Instruction>
+    ): Map<String, String> {
+        val references = instructions.mapNotNull { (it as? ReferenceInstruction)?.reference }
+        val lookup = references.indices.singleOrNull { index ->
+            val method = references[index] as? MethodReference ?: return@singleOrNull false
+            val selection = references.getOrNull(index + 1) as? FieldReference ?: return@singleOrNull false
+            val id = references.getOrNull(index + 2) as? FieldReference ?: return@singleOrNull false
+            method.parameterTypes.singleOrNull()?.toString() == "J" &&
+                method.returnType == selection.definingClass && selection.type == id.definingClass &&
+                id.type == "Ljava/lang/String;"
+        } ?: throw PatchException("Missing v3 video selection lookup")
+        val getter = references[lookup] as MethodReference
+        val cache = references.filterIsInstance<FieldReference>().distinct().singleOrNull {
+            it.type == getter.definingClass && context.isSameOrSuperclass(session, it.definingClass)
+        } ?: throw PatchException("Missing v3 video selection cache")
+        return mapOf(
+            "sessionVideoCacheField" to cache.name,
+            "videoCacheGetMethod" to getter.name,
+            "videoSelectionField" to (references[lookup + 1] as FieldReference).name,
+            "videoTrackIdField" to (references[lookup + 2] as FieldReference).name
         )
     }
 

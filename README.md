@@ -4,6 +4,8 @@
 
 > Pure-Java Morphe extension + Kotlin patch bundle for displaying a second official Netflix subtitle track simultaneously via an independent overlay.
 
+播放時開啟「音訊與字幕」，點底部「雙字幕」選擇第二軌。選「設定」可調整位置、字體與時間。選 OFF 可關閉副字幕。
+
 ## 支援版本 / Supported Target
 
 - Package: `com.netflix.mediaclient`
@@ -33,7 +35,7 @@ java -jar morphe-desktop-2.8.0-all.jar patch \
 
 - **100% 純 Java Extension**：套件 `io.github.nekoouo.extension.netflix.dualsubs`，ProGuard 僅保留自有套件，不含 Kotlin stdlib、Gson、OkHttp 或編譯期 annotation 類別。
 - **獨立儲存**：偏好設定使用獨立 `SharedPreferences("neko_netflix_dual_subs")`。
-- **零衝突 Hook**：只 hook `PlaylistVideoView`（並限制僅 `PlayerActivity` 宿主生效，忽略瀏覽頁預告片）與 `oBM.bq()` 控制列喚醒點；不觸碰 `SubtitleView` (`o.kGB.setCues`)、`nf_language_manager`、`elapsedRealtime` 超時邏輯或 `libkxguard.so`。
+- **零衝突 Hook**：只 hook `PlaylistVideoView`（並限制僅 `PlayerActivity` 宿主生效，忽略瀏覽頁預告片）與原廠語言選單 `oPN.d_()`；不觸碰 `SubtitleView` (`o.kGB.setCues`)、`nf_language_manager`、`elapsedRealtime` 超時邏輯或 `libkxguard.so`。
 - **多格式與容錯**：支援 `webvtt-lssdh-ios8` → `imsc1.1` → `dfxp-ls-sdh`（排除 `nflx-cmisc` 點陣圖字幕、`nflx://dummy` 與 live `SegmentTemplate`），支援同 profile 多 CDN URL 與次優先 profile 自動 fallback、日文振假名 `tts:ruby="text"` 過濾、巢狀 `<div>` 偏移與 `CDATA` 區段。
 - **Patch-time 驗證**：所有混淆符號皆透過字串與結構指紋解析並注入 `DualSubsConfig`，改版失配時在 patch 期立即拋出 `PatchException`。
 

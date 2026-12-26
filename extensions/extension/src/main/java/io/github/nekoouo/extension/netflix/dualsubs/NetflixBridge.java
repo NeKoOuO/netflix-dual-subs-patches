@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: DualSubsConfig 與 ReflectionHelper
+ * [OUTPUT]: 播放進度、字幕軌與 hydration 回呼
+ * [POS]: 控制器存取 Netflix 物件的介面
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.os.Handler;
@@ -352,7 +358,17 @@ public final class NetflixBridge {
             if (mapObj instanceof LongSparseArray) {
                 synchronized (mapObj) {
                     Object val = ((LongSparseArray<?>) mapObj).get(playableId);
-                    return val instanceof String ? (String) val : "";
+                    if (val instanceof String) {
+                        return (String) val;
+                    }
+                    Object cache = ReflectionHelper.readObjectField(session, DualSubsConfig.sessionVideoCacheField());
+                    if (cache == null) {
+                        return "";
+                    }
+                    Method get = ReflectionHelper.findMethod(cache.getClass(), DualSubsConfig.videoCacheGetMethod(), long.class);
+                    Object state = get == null ? null : get.invoke(cache, Long.valueOf(playableId));
+                    Object selection = ReflectionHelper.readObjectField(state, DualSubsConfig.videoSelectionField());
+                    return ReflectionHelper.readStringField(selection, DualSubsConfig.videoTrackIdField());
                 }
             }
         } catch (Throwable ignored) {

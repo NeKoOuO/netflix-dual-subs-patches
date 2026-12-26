@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Netflix DEX 與 ManifestSymbolResolver
+ * [OUTPUT]: 播放方法與語言視窗暫存器
+ * [POS]: 定位 DualSubsPatch 的注入點
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.patches.netflix.dualsubs
 
 import app.morphe.patcher.patch.BytecodePatchContext
@@ -6,7 +12,9 @@ import com.android.tools.smali.dexlib2.AccessFlags
 import com.android.tools.smali.dexlib2.Opcode
 import com.android.tools.smali.dexlib2.iface.ClassDef
 import com.android.tools.smali.dexlib2.iface.Method
+import com.android.tools.smali.dexlib2.iface.instruction.FiveRegisterInstruction
 import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
+import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.iface.reference.FieldReference
 
 internal data class ResolvedHooks(
@@ -15,14 +23,15 @@ internal data class ResolvedHooks(
     val setCurrentSessionIputIndex: Int,
     val releaseMethodE: Method,
     val releaseMethodM: Method,
-    val controlsOwnerClass: ClassDef,
-    val controlsWokenMethod: Method,
+    val dialogMethod: Method,
+    val windowLayoutIndex: Int,
+    val windowRegister: Int,
     val configMap: Map<String, String>
 )
 
 /**
  * Patch-time anti-obfuscation resolver orchestrating PlayerActivity verification,
- * PlaylistVideoView lifecycle hooks, oBM.bq() controls hook, and ManifestSymbolResolver.
+ * PlaylistVideoView lifecycle hooks, language dialog window, and ManifestSymbolResolver.
  */
 internal object SymbolResolver {
     private const val PLAYER_ACTIVITY_DESC = "Lcom/netflix/mediaclient/ui/player/PlayerActivity;"
@@ -85,36 +94,23 @@ internal object SymbolResolver {
                 m.callsMethod { ref -> ref.name == "removeAllViewsInLayout" }
         } ?: throw PatchException("Failed to locate PlaylistVideoView release method m()")
 
-        // 2. Controls woken hook (oBM.bq()) - explicitly guarded against elapsedRealtime timeout block.
-        val oBmClass = context.findUniqueClassByStrings(
-            "SPY-17130 Start playback with null videoId",
-            "releaseVideoGroup"
-        )
-        val interactionClass = context.findUniqueClassByStrings("PlayerUserInteraction") { cls ->
-            AccessFlags.PUBLIC.isSet(cls.accessFlags) &&
-                AccessFlags.FINAL.isSet(cls.accessFlags) &&
-                cls.staticFields.any { f -> f.type == cls.type }
-        }
-        val interactionSingleton = interactionClass.staticFields.firstOrNull { it.type == interactionClass.type }
-            ?: throw PatchException("Failed to locate PlayerUserInteraction singleton field")
+        // Both screens share a fullscreen DialogFragment. Reuse its null-checked Window receiver.
+        val dialog = context.findUniqueClassByStrings("language_dialog", "Screen is required")
+        val dialogMethod = dialog.methods.singleOrNull { method ->
+            method.parameterTypes.isEmpty() && method.returnType == "V" &&
+                method.callsMethod { it.definingClass == "Landroid/app/Dialog;" && it.name == "getWindow" } &&
+                method.callsMethod { it.name == "getDecorView" }
+        } ?: throw PatchException("Missing language dialog window setup")
+        val instructions = dialogMethod.instructionsOrThrow()
+        val layoutIndex = instructions.indices.singleOrNull { index ->
+            val instruction = instructions[index]
+            val ref = (instruction as? ReferenceInstruction)?.reference as? MethodReference
+            instruction.opcode == Opcode.INVOKE_VIRTUAL && ref?.definingClass == "Landroid/view/Window;" &&
+                ref.name == "setLayout" && ref.descriptorSignature() == "(II)V"
+        } ?: throw PatchException("Expected one language dialog Window.setLayout(II)V")
+        val layout = instructions[layoutIndex] as FiveRegisterInstruction
 
-        val controlsWokenMethod = oBmClass.methods.singleOrNull { m ->
-            m.parameterTypes.isEmpty() &&
-                m.returnType == "V" &&
-                AccessFlags.PUBLIC.isSet(m.accessFlags) &&
-                AccessFlags.FINAL.isSet(m.accessFlags) &&
-                m.instructionsList().any { insn ->
-                    insn.opcode == Opcode.SGET_OBJECT &&
-                        (insn as? ReferenceInstruction)?.reference?.let { ref ->
-                            ref is FieldReference &&
-                                ref.definingClass == interactionClass.type &&
-                                ref.name == interactionSingleton.name
-                        } == true
-                } &&
-                !m.callsMethod { ref -> ref.name == "elapsedRealtime" }
-        } ?: throw PatchException("Failed to locate controls-woken method (oBM.bq) without elapsedRealtime")
-
-        // 3. Manifest / hydration config map (21 used getters, fail-fast)
+        // 3. Manifest / hydration config map
         val configMap = linkedMapOf(
             "pvvSessionField" to pvvSessionField,
             "pvvGetPositionMsMethod" to pvvGetPosMethod.name
@@ -127,8 +123,9 @@ internal object SymbolResolver {
             setCurrentSessionIputIndex = iputIndex,
             releaseMethodE = releaseMethodE,
             releaseMethodM = releaseMethodM,
-            controlsOwnerClass = oBmClass,
-            controlsWokenMethod = controlsWokenMethod,
+            dialogMethod = dialogMethod,
+            windowLayoutIndex = layoutIndex,
+            windowRegister = layout.registerC,
             configMap = configMap
         )
     }

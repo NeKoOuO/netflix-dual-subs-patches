@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: PlaylistVideoView 與語言選單 Window
+ * [OUTPUT]: 播放與選單的靜態回呼
+ * [POS]: 核對 PlayerActivity 後分派至控制器
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.content.Context;
@@ -5,6 +11,7 @@ import android.content.ContextWrapper;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.view.Window;
 import android.widget.FrameLayout;
 
 /**
@@ -58,28 +65,24 @@ public final class DualSubsRuntime {
         });
     }
 
-    public static void onControlsWoken() {
-        runOnMain(new Runnable() {
-            @Override
-            public void run() {
-                try {
-                    CONTROLLER.onControlsWoken();
-                } catch (Throwable t) {
-                    DualSubsLog.w("onControlsWoken failed", t);
-                }
-            }
-        });
+    public static void onLanguageDialog(Window window) {
+        try {
+            CONTROLLER.attachLanguageMenu(window);
+        } catch (Throwable t) {
+            DualSubsLog.w("onLanguageDialog failed", t);
+        }
     }
 
     static boolean isFullscreenPlayerView(View view) {
-        if (view == null) {
-            return false;
-        }
-        Context ctx = view.getContext();
+        return playerContext(view) != null;
+    }
+
+    static Context playerContext(View view) {
+        Context ctx = view == null ? null : view.getContext();
         int depth = 0;
         while (ctx != null && depth++ < MAX_CONTEXT_UNWRAP_DEPTH) {
             if (isPlayerActivityClass(ctx.getClass())) {
-                return true;
+                return ctx;
             }
             if (ctx instanceof ContextWrapper) {
                 Context base = ((ContextWrapper) ctx).getBaseContext();
@@ -91,7 +94,7 @@ public final class DualSubsRuntime {
                 break;
             }
         }
-        return false;
+        return null;
     }
 
     static boolean isPlayerActivityClass(Class<?> cls) {

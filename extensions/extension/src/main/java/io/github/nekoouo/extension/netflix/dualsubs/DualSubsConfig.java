@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: Patch 解析的 DEX 符號
+ * [OUTPUT]: 反射名稱
+ * [POS]: NetflixBridge 的符號表
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 /**
@@ -90,6 +96,22 @@ public final class DualSubsConfig {
     }
 
     public static String sessionVideoTrackMapField() {
+        return "";
+    }
+
+    public static String sessionVideoCacheField() {
+        return "";
+    }
+
+    public static String videoCacheGetMethod() {
+        return "";
+    }
+
+    public static String videoSelectionField() {
+        return "";
+    }
+
+    public static String videoTrackIdField() {
         return "";
     }
 }

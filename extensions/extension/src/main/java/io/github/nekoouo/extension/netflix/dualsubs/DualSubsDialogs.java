@@ -1,16 +1,25 @@
+/*
+ * [INPUT]: 語言選單 Window 與播放偏好
+ * [OUTPUT]: 雙字幕入口、選軌與設定視窗
+ * [POS]: 選單 UI 與控制器之間的事件橋接
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.graphics.Color;
-import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 
 /**
@@ -18,7 +27,6 @@ import java.util.List;
  * dialog theme safe inside Netflix's fullscreen landscape player.
  */
 final class DualSubsDialogs {
-    private static final String TAG = "NetflixDualSubs";
 
     interface TrackPickerListener {
         void onDisable();
@@ -26,14 +34,101 @@ final class DualSubsDialogs {
         void onStyleChanged();
     }
 
-    private DualSubsDialogs() {}
+    private static final String ENTRY_TAG = "neko_dual_subs_entry";
+    private static final int ROW_HEIGHT_DP = 48;
+    private AlertDialog current;
+    private WeakReference<Button> menu = new WeakReference<Button>(null);
 
-    static void showTrackPicker(
+    void showLoadError() {
+        Button entry = menu.get();
+        if (entry != null && entry.isShown()) {
+            entry.setText("雙字幕載入失敗，請重新選軌");
+        }
+    }
+
+    void dismiss() {
+        if (current != null) {
+            current.dismiss();
+            current = null;
+        }
+    }
+
+    void addEntry(Window window, View.OnClickListener listener) {
+        View content = window.findViewById(android.R.id.content);
+        if (!(content instanceof FrameLayout) || content.findViewWithTag(ENTRY_TAG) != null) {
+            return;
+        }
+        final FrameLayout root = (FrameLayout) content;
+        if (root.getChildCount() == 0) {
+            DualSubsLog.w("Missing language dialog content");
+            return;
+        }
+        final Button entry = new Button(root.getContext());
+        entry.setTag(ENTRY_TAG);
+        entry.setText("雙字幕");
+        entry.setTextColor(Color.WHITE);
+        entry.setBackgroundColor(0xFF242424);
+        entry.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                entry.setText("雙字幕");
+                listener.onClick(view);
+            }
+        });
+        final int height = dp(root.getContext(), ROW_HEIGHT_DP);
+        final FrameLayout.LayoutParams row = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, height, Gravity.BOTTOM);
+        // Reserve the footer outside the Compose hit area without reparenting the fragment view.
+        final View screen = root.getChildAt(0);
+        final FrameLayout.LayoutParams bounds = (FrameLayout.LayoutParams) screen.getLayoutParams();
+        final int originalBottom = bounds.bottomMargin;
+        root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View view, int l, int t, int r, int b,
+                    int oldL, int oldT, int oldR, int oldB) {
+                int[] safe = DualSubsOverlayViews.readSafeInsets(root);
+                if (row.bottomMargin != safe[3] || row.leftMargin != safe[0] || row.rightMargin != safe[2]) {
+                    row.bottomMargin = safe[3];
+                    row.leftMargin = safe[0];
+                    row.rightMargin = safe[2];
+                    entry.setLayoutParams(row);
+                    bounds.bottomMargin = originalBottom + height + safe[3];
+                    screen.setLayoutParams(bounds);
+                }
+            }
+        });
+        entry.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                menu = new WeakReference<Button>(entry);
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                if (menu.get() == view) {
+                    menu.clear();
+                    dismiss();
+                }
+            }
+        });
+        bounds.bottomMargin = originalBottom + height;
+        screen.setLayoutParams(bounds);
+        root.addView(entry, row);
+    }
+
+    private void remember(final AlertDialog dialog) {
+        current = dialog;
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dismissed) {
+                if (current == dismissed) {
+                    current = null;
+                }
+            }
+        });
+    }
+
+    void showTrackPicker(
             final Context ctx,
             final List<TrackSelector.TrackInfo> tracks,
             final DualSubsPrefs prefs,
             final String activeTrackId,
             final TrackPickerListener listener) {
+        dismiss();
         CharSequence[] items = new CharSequence[tracks.size() + 1];
         items[0] = "OFF (關閉副字幕)";
         int checked = 0;
@@ -46,7 +141,7 @@ final class DualSubsDialogs {
             }
         }
         try {
-            new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            remember(new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                     .setTitle("Dual Official Subtitles")
                     .setSingleChoiceItems(items, checked, new DialogInterface.OnClickListener() {
                         @Override
@@ -67,13 +162,13 @@ final class DualSubsDialogs {
                         }
                     })
                     .setNegativeButton("取消", null)
-                    .show();
+                    .show());
         } catch (Throwable t) {
-            Log.w(TAG, "showTrackPicker failed: " + t.getMessage());
+            DualSubsLog.w("showTrackPicker failed", t);
         }
     }
 
-    static void showSettings(final Context ctx, final DualSubsPrefs prefs, final TrackPickerListener listener) {
+    private void showSettings(final Context ctx, final DualSubsPrefs prefs, final TrackPickerListener listener) {
         if (prefs == null) {
             return;
         }
@@ -122,13 +217,13 @@ final class DualSubsDialogs {
         layout.addView(offsetRow);
 
         try {
-            new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            remember(new AlertDialog.Builder(ctx, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                     .setTitle("Dual Subtitles 設定")
                     .setView(layout)
                     .setPositiveButton("完成", null)
-                    .show();
+                    .show());
         } catch (Throwable t) {
-            Log.w(TAG, "showSettings failed: " + t.getMessage());
+            DualSubsLog.w("showSettings failed", t);
         }
     }
 

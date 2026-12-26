@@ -1,3 +1,9 @@
+/*
+ * [INPUT]: 影片容器、樣式與時間軸文字
+ * [OUTPUT]: 字幕 TextView 與安全邊距
+ * [POS]: 播放器的副字幕繪製層
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.content.Context;
@@ -14,22 +20,13 @@ import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
-/**
- * Creates, styles, positions (with WindowInsets / DisplayCutout avoidance),
- * and animates the independent secondary subtitle TextView and capsule button.
- */
 final class DualSubsOverlayViews {
     private static final String TAG_SUBTITLE_VIEW = "neko_dual_subs_text";
-    private static final String TAG_CAPSULE_VIEW = "neko_dual_subs_capsule";
-    private static final int CAPSULE_TOP_OFFSET_DP = 12;
-    private static final int CAPSULE_END_OFFSET_DP = 16;
-    private static final int SUB_TOP_MIN_OFFSET_DP = 56;
-    private static final int SUB_CAPSULE_GAP_DP = 8;
+    private static final int SUB_TOP_MARGIN_DP = 16;
     private static final int SUB_SIDE_MARGIN_DP = 24;
     private static final int SUB_BOTTOM_MARGIN_DP = 84;
 
     private TextView subtitleView;
-    private TextView capsuleView;
     private FrameLayout attachedHost;
     private String lastRenderedText = "";
     private int lastInsetsKey = Integer.MIN_VALUE;
@@ -45,7 +42,7 @@ final class DualSubsOverlayViews {
         }
     };
 
-    void ensureAttached(FrameLayout host, View.OnClickListener onCapsuleClick, DualSubsPrefs prefs) {
+    void ensureAttached(FrameLayout host, DualSubsPrefs prefs) {
         if (attachedHost != host) {
             detach();
             attachedHost = host;
@@ -80,34 +77,11 @@ final class DualSubsOverlayViews {
             subtitleView = tv;
         }
 
-        View existingCap = host.findViewWithTag(TAG_CAPSULE_VIEW);
-        if (existingCap instanceof TextView) {
-            capsuleView = (TextView) existingCap;
-        } else {
-            TextView cap = new TextView(ctx);
-            cap.setTag(TAG_CAPSULE_VIEW);
-            cap.setTextColor(Color.WHITE);
-            cap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-            cap.setTypeface(Typeface.DEFAULT_BOLD);
-            cap.setGravity(Gravity.CENTER);
-            int padH = DualSubsDialogs.dp(ctx, 10);
-            int padV = DualSubsDialogs.dp(ctx, 5);
-            cap.setPadding(padH, padV, padH, padV);
-            GradientDrawable pill = new GradientDrawable();
-            pill.setColor(0xB3000000);
-            pill.setStroke(DualSubsDialogs.dp(ctx, 1), 0x66FFFFFF);
-            pill.setCornerRadius(DualSubsDialogs.dp(ctx, 16));
-            cap.setBackground(pill);
-            cap.setVisibility(View.GONE);
-            host.addView(cap, createCapsuleLayoutParams(host));
-            capsuleView = cap;
-        }
-        capsuleView.setOnClickListener(onCapsuleClick);
         applyStyle(host, prefs);
     }
 
     boolean isReady() {
-        return subtitleView != null && capsuleView != null;
+        return subtitleView != null;
     }
 
     void detach() {
@@ -117,14 +91,10 @@ final class DualSubsOverlayViews {
             if (sub != null) {
                 attachedHost.removeView(sub);
             }
-            View cap = attachedHost.findViewWithTag(TAG_CAPSULE_VIEW);
-            if (cap != null) {
-                attachedHost.removeView(cap);
-            }
             attachedHost = null;
         }
         subtitleView = null;
-        capsuleView = null;
+        lastPrefs = null;
         lastRenderedText = "";
         lastInsetsKey = Integer.MIN_VALUE;
     }
@@ -137,53 +107,8 @@ final class DualSubsOverlayViews {
             subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, prefs.getTextSizeSp());
             subtitleView.setLayoutParams(createSubtitleLayoutParams(host, prefs));
         }
-        if (capsuleView != null) {
-            capsuleView.setLayoutParams(createCapsuleLayoutParams(host));
-        }
+        lastPrefs = prefs;
         lastInsetsKey = computeInsetsKey(host);
-    }
-
-    void updateCapsuleLabel(boolean enabled, String activeTrackCode) {
-        if (capsuleView == null) {
-            return;
-        }
-        if (!enabled || activeTrackCode == null || activeTrackCode.isEmpty()) {
-            capsuleView.setText("2nd: OFF");
-        } else {
-            capsuleView.setText("2nd: " + activeTrackCode);
-        }
-    }
-
-    void showCapsule() {
-        if (capsuleView == null) {
-            return;
-        }
-        capsuleView.animate().cancel();
-        capsuleView.setVisibility(View.VISIBLE);
-        capsuleView.animate().alpha(1f).setDuration(180L).start();
-    }
-
-    void hideCapsuleImmediate() {
-        if (capsuleView != null) {
-            capsuleView.animate().cancel();
-            capsuleView.setVisibility(View.GONE);
-        }
-    }
-
-    void fadeOutCapsule() {
-        final TextView cap = capsuleView;
-        if (cap == null) {
-            return;
-        }
-        cap.animate().cancel();
-        cap.animate().alpha(0f).setDuration(300L).withEndAction(new Runnable() {
-            @Override
-            public void run() {
-                if (capsuleView == cap && cap.getAlpha() == 0f) {
-                    cap.setVisibility(View.GONE);
-                }
-            }
-        }).start();
     }
 
     void renderText(String text) {
@@ -206,34 +131,15 @@ final class DualSubsOverlayViews {
 
     private DualSubsPrefs lastPrefs;
 
-    void bindPrefs(DualSubsPrefs prefs) {
-        this.lastPrefs = prefs;
-    }
-
     private void refreshMarginsIfChanged(FrameLayout host) {
         int key = computeInsetsKey(host);
         if (key == lastInsetsKey || lastPrefs == null) {
             return;
         }
         lastInsetsKey = key;
-        if (capsuleView != null) {
-            capsuleView.setLayoutParams(createCapsuleLayoutParams(host));
-        }
         if (subtitleView != null) {
             subtitleView.setLayoutParams(createSubtitleLayoutParams(host, lastPrefs));
         }
-    }
-
-    private FrameLayout.LayoutParams createCapsuleLayoutParams(FrameLayout host) {
-        Context ctx = host.getContext();
-        int[] insets = readSafeInsets(host);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        lp.topMargin = insets[1] + DualSubsDialogs.dp(ctx, CAPSULE_TOP_OFFSET_DP);
-        lp.rightMargin = insets[2] + DualSubsDialogs.dp(ctx, CAPSULE_END_OFFSET_DP);
-        return lp;
     }
 
     private FrameLayout.LayoutParams createSubtitleLayoutParams(FrameLayout host, DualSubsPrefs prefs) {
@@ -249,33 +155,25 @@ final class DualSubsOverlayViews {
             lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             lp.bottomMargin = insets[3] + DualSubsDialogs.dp(ctx, SUB_BOTTOM_MARGIN_DP);
         } else {
-            // Keep POS_TOP strictly below the top-right capsule button so long cues never collide.
-            int minOffset = DualSubsDialogs.dp(ctx, SUB_TOP_MIN_OFFSET_DP);
-            int measuredCapHeight = capsuleView != null ? capsuleView.getHeight() : 0;
-            int belowCapsule = measuredCapHeight > 0
-                    ? DualSubsDialogs.dp(ctx, CAPSULE_TOP_OFFSET_DP) + measuredCapHeight + DualSubsDialogs.dp(ctx, SUB_CAPSULE_GAP_DP)
-                    : minOffset;
             lp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            lp.topMargin = insets[1] + Math.max(minOffset, belowCapsule);
+            lp.topMargin = insets[1] + DualSubsDialogs.dp(ctx, SUB_TOP_MARGIN_DP);
         }
         return lp;
     }
 
     private int computeInsetsKey(FrameLayout host) {
         int[] i = readSafeInsets(host);
-        int capH = capsuleView != null ? capsuleView.getHeight() : 0;
         int hash = i[0];
         hash = 31 * hash + i[1];
         hash = 31 * hash + i[2];
-        hash = 31 * hash + i[3];
-        return 31 * hash + capH;
+        return 31 * hash + i[3];
     }
 
     /**
      * Returns [left, top, right, bottom] safe insets combining system bars and API 28+ display cutout.
      */
     @SuppressWarnings("deprecation")
-    private static int[] readSafeInsets(View host) {
+    static int[] readSafeInsets(View host) {
         int left = 0;
         int top = 0;
         int right = 0;

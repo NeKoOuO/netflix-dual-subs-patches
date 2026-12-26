@@ -1,10 +1,16 @@
+/*
+ * [INPUT]: 播放工作階段、字幕軌與下載回呼
+ * [OUTPUT]: 選軌狀態與時間軸輪詢
+ * [POS]: 協調選單、字幕與播放生命週期
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
+ */
 package io.github.nekoouo.extension.netflix.dualsubs;
 
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.view.Window;
 import android.widget.FrameLayout;
-import android.widget.Toast;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -16,7 +22,7 @@ import java.util.List;
  */
 final class DualSubsOverlayController {
     private static final long POLL_INTERVAL_MS = 120L;
-    private static final long CAPSULE_HIDE_DELAY_MS = 4000L;
+    private final DualSubsDialogs dialogs = new DualSubsDialogs();
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final SubtitleDownloader downloader = new SubtitleDownloader();
@@ -30,15 +36,14 @@ final class DualSubsOverlayController {
     private long activePlayableId = -1L;
     private boolean autoLoadedForPlayable = false;
     private String activeTrackId = null;
-    private String activeTrackCode = "";
     private SubtitleTimeline activeTimeline = SubtitleTimeline.EMPTY;
     private List<TrackSelector.TrackInfo> cachedTracks = new ArrayList<TrackSelector.TrackInfo>();
 
-    private final View.OnClickListener capsuleClickListener = new View.OnClickListener() {
-        @Override
-        public void onClick(View v) {
-            onControlsWoken();
-            openTrackPicker();
+    private final View.OnAttachStateChangeListener hostLifecycle = new View.OnAttachStateChangeListener() {
+        @Override public void onViewAttachedToWindow(View view) {}
+
+        @Override public void onViewDetachedFromWindow(View view) {
+            releaseIfHost(view);
         }
     };
 
@@ -55,41 +60,22 @@ final class DualSubsOverlayController {
         }
     };
 
-    private final Runnable hideCapsuleRunnable = new Runnable() {
-        @Override
-        public void run() {
-            views.fadeOutCapsule();
-        }
-    };
-
     void attach(FrameLayout host, Object session) {
-        if (host == null) {
-            release();
-            return;
-        }
-        FrameLayout prevHost = hostRef.get();
-        if (prevHost != host || !views.isReady()) {
-            hostRef = new WeakReference<FrameLayout>(host);
-            prefs = new DualSubsPrefs(host.getContext());
-            views.bindPrefs(prefs);
-            views.ensureAttached(host, capsuleClickListener, prefs);
-        }
-
-        Object prevSession = sessionRef.get();
         if (session == null) {
-            stopSessionState();
-            sessionRef = new WeakReference<Object>(null);
+            releaseIfHost(host);
             return;
         }
-        if (prevSession != session) {
+        if (hostRef.get() != host || !views.isReady()) {
+            release();
+            hostRef = new WeakReference<FrameLayout>(host);
+            host.addOnAttachStateChangeListener(hostLifecycle);
+            prefs = new DualSubsPrefs(host.getContext());
+            views.ensureAttached(host, prefs);
+        }
+        if (sessionRef.get() != session) {
             stopSessionState();
             sessionRef = new WeakReference<Object>(session);
         }
-
-        views.bindPrefs(prefs);
-        views.applyStyle(host, prefs);
-        updateCapsuleLabel();
-        onControlsWoken();
         startPolling();
     }
 
@@ -103,33 +89,44 @@ final class DualSubsOverlayController {
 
     void release() {
         stopSessionState();
+        FrameLayout host = hostRef.get();
+        if (host != null) {
+            host.removeOnAttachStateChangeListener(hostLifecycle);
+        }
         views.detach();
         hostRef = new WeakReference<FrameLayout>(null);
         sessionRef = new WeakReference<Object>(null);
     }
 
-    void onControlsWoken() {
-        if (!views.isReady() || sessionRef.get() == null) {
+    void attachLanguageMenu(Window window) {
+        FrameLayout host = hostRef.get();
+        if (host == null || sessionRef.get() == null ||
+                DualSubsRuntime.playerContext(host) != DualSubsRuntime.playerContext(window.getDecorView())) {
             return;
         }
-        mainHandler.removeCallbacks(hideCapsuleRunnable);
-        views.showCapsule();
-        mainHandler.postDelayed(hideCapsuleRunnable, CAPSULE_HIDE_DELAY_MS);
+        dialogs.addEntry(window, new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                FrameLayout current = hostRef.get();
+                if (current != null && sessionRef.get() != null &&
+                        DualSubsRuntime.playerContext(current) == DualSubsRuntime.playerContext(view)) {
+                    tick();
+                    openTrackPicker();
+                }
+            }
+        });
     }
 
     private void stopSessionState() {
         polling = false;
         mainHandler.removeCallbacks(pollRunnable);
-        mainHandler.removeCallbacks(hideCapsuleRunnable);
+        dialogs.dismiss();
         downloader.cancelPending();
         activePlayableId = -1L;
         autoLoadedForPlayable = false;
         activeTrackId = null;
-        activeTrackCode = "";
         activeTimeline = SubtitleTimeline.EMPTY;
         cachedTracks = new ArrayList<TrackSelector.TrackInfo>();
         views.renderText("");
-        views.hideCapsuleImmediate();
     }
 
     private void startPolling() {
@@ -144,7 +141,7 @@ final class DualSubsOverlayController {
         FrameLayout host = hostRef.get();
         Object session = sessionRef.get();
         if (host == null || session == null) {
-            stopSessionState();
+            release();
             return;
         }
 
@@ -171,15 +168,14 @@ final class DualSubsOverlayController {
     }
 
     private void resetForNewPlayable(long newPlayableId) {
+        dialogs.dismiss();
         downloader.cancelPending();
         activePlayableId = newPlayableId;
         autoLoadedForPlayable = false;
         activeTrackId = null;
-        activeTrackCode = "";
         activeTimeline = SubtitleTimeline.EMPTY;
         cachedTracks = new ArrayList<TrackSelector.TrackInfo>();
         views.renderText("");
-        updateCapsuleLabel();
     }
 
     private void tryAutoSelect(Object session, long playableId) {
@@ -197,20 +193,18 @@ final class DualSubsOverlayController {
             final Object session,
             final long playableId,
             final TrackSelector.TrackInfo track,
-            final boolean showToast) {
+            final boolean notifyUser) {
         if (track == null || session == null || playableId <= 0L) {
             return;
         }
         final int gen = downloader.nextGeneration();
         activeTrackId = track.newTrackId;
-        activeTrackCode = track.shortCode();
         activeTimeline = SubtitleTimeline.EMPTY;
         views.renderText("");
-        updateCapsuleLabel();
 
         List<TrackSelector.DownloadCandidate> candidates = TrackSelector.pickDownloadCandidates(track);
         if (!candidates.isEmpty()) {
-            startDownload(gen, candidates, showToast);
+            startDownload(gen, candidates, notifyUser);
             return;
         }
 
@@ -224,15 +218,15 @@ final class DualSubsOverlayController {
                 List<TrackSelector.DownloadCandidate> dlCandidates =
                         TrackSelector.pickDownloadCandidates(findTrackById(tracks, track.newTrackId));
                 if (!dlCandidates.isEmpty()) {
-                    startDownload(gen, dlCandidates, showToast);
+                    startDownload(gen, dlCandidates, notifyUser);
                 } else {
-                    handleLoadFailure(gen, showToast, "No downloadable text track found");
+                    handleLoadFailure(gen, notifyUser, "No downloadable text track found");
                 }
             }
 
             @Override
             public void onError(String reason) {
-                handleLoadFailure(gen, showToast, reason);
+                handleLoadFailure(gen, notifyUser, reason);
             }
         });
     }
@@ -240,7 +234,7 @@ final class DualSubsOverlayController {
     private void startDownload(
             final int gen,
             final List<TrackSelector.DownloadCandidate> candidates,
-            final boolean showToast) {
+            final boolean notifyUser) {
         downloader.download(gen, candidates, new SubtitleDownloader.Callback() {
             @Override
             public void onSuccess(final int cbGen, final String profile, final SubtitleTimeline timeline) {
@@ -251,10 +245,6 @@ final class DualSubsOverlayController {
                             return;
                         }
                         activeTimeline = timeline;
-                        updateCapsuleLabel();
-                        if (showToast) {
-                            toast("2nd sub loaded (" + profile + ")");
-                        }
                     }
                 });
             }
@@ -264,24 +254,22 @@ final class DualSubsOverlayController {
                 mainHandler.post(new Runnable() {
                     @Override
                     public void run() {
-                        handleLoadFailure(cbGen, showToast, reason);
+                        handleLoadFailure(cbGen, notifyUser, reason);
                     }
                 });
             }
         });
     }
 
-    private void handleLoadFailure(int gen, boolean showToast, String reason) {
+    private void handleLoadFailure(int gen, boolean notifyUser, String reason) {
         if (gen != downloader.currentGeneration()) {
             return;
         }
         DualSubsLog.w("Dual subtitle load failed: " + reason);
         activeTimeline = SubtitleTimeline.EMPTY;
         activeTrackId = null;
-        activeTrackCode = "";
-        updateCapsuleLabel();
-        if (showToast) {
-            toast("2nd sub failed: " + reason);
+        if (notifyUser) {
+            dialogs.showLoadError();
         }
     }
 
@@ -325,14 +313,8 @@ final class DualSubsOverlayController {
         if (host == null || expectedSession == null) {
             return;
         }
-        if (cachedTracks.isEmpty() && expectedPlayableId > 0L) {
-            Object manifest = NetflixBridge.getManifest(expectedSession, expectedPlayableId);
-            if (manifest != null) {
-                cachedTracks = TrackSelector.filterDisplayableTracks(NetflixBridge.readTracks(manifest));
-            }
-        }
-        DualSubsDialogs.showTrackPicker(
-                host.getContext(),
+        dialogs.showTrackPicker(
+                DualSubsRuntime.playerContext(host),
                 new ArrayList<TrackSelector.TrackInfo>(cachedTracks),
                 prefs,
                 activeTrackId == null ? "" : activeTrackId,
@@ -367,11 +349,8 @@ final class DualSubsOverlayController {
     }
 
     private boolean isStalePickerCallback(Object expectedSession, long expectedPlayableId) {
-        return sessionRef.get() != expectedSession || activePlayableId != expectedPlayableId;
-    }
-
-    private void updateCapsuleLabel() {
-        views.updateCapsuleLabel(prefs != null && prefs.isEnabled(), activeTrackCode);
+        return sessionRef.get() != expectedSession || activePlayableId != expectedPlayableId ||
+                NetflixBridge.getPlayableId(expectedSession) != expectedPlayableId;
     }
 
     private void disableSecondary() {
@@ -380,20 +359,7 @@ final class DualSubsOverlayController {
             prefs.setEnabled(false);
         }
         activeTrackId = null;
-        activeTrackCode = "";
         activeTimeline = SubtitleTimeline.EMPTY;
         views.renderText("");
-        updateCapsuleLabel();
-    }
-
-    private void toast(String message) {
-        FrameLayout host = hostRef.get();
-        if (host == null) {
-            return;
-        }
-        try {
-            Toast.makeText(host.getContext(), message, Toast.LENGTH_SHORT).show();
-        } catch (Throwable ignored) {
-        }
     }
 }

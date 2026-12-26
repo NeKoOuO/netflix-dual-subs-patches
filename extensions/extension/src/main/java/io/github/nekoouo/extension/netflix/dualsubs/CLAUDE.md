@@ -1,0 +1,20 @@
+module: extensions/extension/src/main/java/io/github/nekoouo/extension/netflix/dualsubs/
+level: L2
+parent: ../../../../../../../../../../../CLAUDE.md
+members:
+  DualSubsConfig.java: NetflixBridge 的符號表，反射名稱
+  DualSubsDialogs.java: 選單 UI 與控制器之間的事件橋接，雙字幕入口、選軌與設定視窗
+  DualSubsLog.java: 擴充的日誌入口，可在 JVM 執行的警告輸出
+  DualSubsOverlayController.java: 協調選單、字幕與播放生命週期，選軌狀態與時間軸輪詢
+  DualSubsOverlayViews.java: 播放器的副字幕繪製層，字幕 TextView 與安全邊距
+  DualSubsPrefs.java: 選單與控制器的持久化介面，語言、位置與時間偏好
+  DualSubsRuntime.java: 核對 PlayerActivity 後分派至控制器，播放與選單的靜態回呼
+  NetflixBridge.java: 控制器存取 Netflix 物件的介面，播放進度、字幕軌與 hydration 回呼
+  ReflectionHelper.java: NetflixBridge 的反射工具，反射欄位與方法查詢
+  SubtitleCue.java: 解析器與時間軸的交換資料，字幕片段
+  SubtitleDownloader.java: 背景下載與 CDN 切換，解析後的字幕時間軸
+  SubtitleTimeline.java: 控制器的時間查詢入口，當前字幕文字
+  TrackSelector.java: 字幕軌篩選與排序，可選軌與下載候選
+  TtmlParser.java: 解析文字與時間偏移，字幕時間軸
+  WebVttParser.java: 解析時間碼與文字，字幕時間軸
+[PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
