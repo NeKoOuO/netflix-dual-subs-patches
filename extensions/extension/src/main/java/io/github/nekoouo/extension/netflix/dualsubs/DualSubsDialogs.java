@@ -21,6 +21,7 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.ScrollView;
 import android.widget.Spinner;
+import android.widget.SeekBar;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -182,11 +183,11 @@ final class DualSubsDialogs {
         });
         layout.addView(posBtn);
 
-        addStepper(layout, "字幕間距: ", "dp", "dp", 4, DualSubsPrefs.DEFAULT_GAP, "預設",
-                prefs::getGapDp, prefs::setGapDp, onChange);
-        addStepper(layout, "字體大小: ", "%（相對於主字幕）", "%", 5, DualSubsPrefs.DEFAULT_SCALE, "100%",
-                prefs::getScalePercent, prefs::setScalePercent, onChange);
-        layout.addView(makeOption(ctx, "字型"));
+        addStepper(layout, "字幕間距: ", "dp", "dp", DualSubsPrefs.MIN_GAP, DualSubsPrefs.MAX_GAP,
+                DualSubsPrefs.DEFAULT_GAP, "預設", prefs::getGapDp, prefs::setGapDp, onChange);
+        addStepper(layout, "字體大小: ", "%（相對於主字幕）", "%", DualSubsPrefs.MIN_SCALE, DualSubsPrefs.MAX_SCALE,
+                DualSubsPrefs.DEFAULT_SCALE, "100%", prefs::getScalePercent, prefs::setScalePercent, onChange);
+        layout.addView(makeOption(ctx, "主副字幕字型"));
         List<String> fonts = new ArrayList<>();
         for (DualSubsPrefs.Font font : DualSubsPrefs.Font.values()) fonts.add(font.label);
         addSpinner(layout, fonts, prefs.getFont().ordinal(), 0, index -> {
@@ -205,14 +206,11 @@ final class DualSubsDialogs {
         layout.addView(opacity);
 
         final TextView offsetLabel = makeOption(ctx, "時間微調: " + formatOffset(prefs.getOffsetMs()));
-        LinearLayout offsetRow = new LinearLayout(ctx);
-        offsetRow.setOrientation(LinearLayout.HORIZONTAL);
-        offsetRow.setGravity(Gravity.CENTER);
-        offsetRow.addView(makeOffsetButton(ctx, "-250ms", -DualSubsPrefs.OFFSET_STEP_MS, false, prefs, offsetLabel));
-        offsetRow.addView(makeOffsetButton(ctx, "0ms", 0L, true, prefs, offsetLabel));
-        offsetRow.addView(makeOffsetButton(ctx, "+250ms", DualSubsPrefs.OFFSET_STEP_MS, false, prefs, offsetLabel));
         layout.addView(offsetLabel);
-        layout.addView(offsetRow);
+        long fine = DualSubsPrefs.OFFSET_FINE_MS;
+        long fast = DualSubsPrefs.OFFSET_STEP_MS;
+        addOffsetRow(layout, prefs, offsetLabel, onChange, -fine, 0, fine);
+        addOffsetRow(layout, prefs, offsetLabel, onChange, -fast, fast);
 
         try {
             remember(builder.setTitle("雙官方字幕設定")
@@ -289,22 +287,29 @@ final class DualSubsDialogs {
     private interface WriteValue { void set(int value); }
 
     private static void addStepper(LinearLayout layout, String title, String suffix, String unit,
-            int step, int reset, String resetLabel, ReadValue read, WriteValue write, Runnable onChange) {
+            int min, int max, int reset, String resetLabel, ReadValue read, WriteValue write, Runnable onChange) {
         Context ctx = layout.getContext();
         TextView label = makeOption(ctx, title + read.get() + suffix);
         layout.addView(label);
-        LinearLayout row = new LinearLayout(ctx);
-        for (int delta : new int[]{-step, 0, step}) {
-            String caption = delta == 0 ? resetLabel : (delta > 0 ? "+" : "") + delta + unit;
-            TextView button = makeOption(ctx, caption);
-            button.setGravity(Gravity.CENTER);
-            button.setMinHeight(dp(ctx, ROW_HEIGHT_DP));
-            button.setOnClickListener(view -> {
-                write.set(delta == 0 ? reset : read.get() + delta);
+        SeekBar slider = new SeekBar(ctx);
+        slider.setContentDescription(title);
+        slider.setMax(max - min);
+        slider.setProgress(read.get() - min);
+        slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                write.set(min + progress);
                 label.setText(title + read.get() + suffix);
                 onChange.run();
-            });
-            row.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        layout.addView(slider);
+        LinearLayout row = new LinearLayout(ctx);
+        for (int delta : new int[]{-1, 0, 1}) {
+            String caption = delta == 0 ? resetLabel : (delta > 0 ? "+" : "") + delta + unit;
+            addButton(row, caption, view -> slider.setProgress((delta == 0 ? reset : read.get() + delta) - min));
         }
         layout.addView(row);
     }
@@ -335,29 +340,28 @@ final class DualSubsDialogs {
         return languages;
     }
 
-    private static TextView makeOffsetButton(
-            Context ctx,
-            String label,
-            final long deltaOrZero,
-            final boolean reset,
-            final DualSubsPrefs prefs,
-            final TextView offsetLabel) {
-        TextView btn = new TextView(ctx);
-        btn.setText(label);
-        btn.setTextColor(Color.WHITE);
-        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        int ph = dp(ctx, 14);
-        int pv = dp(ctx, 8);
-        btn.setPadding(ph, pv, ph, pv);
-        btn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                long next = reset ? 0L : (prefs.getOffsetMs() + deltaOrZero);
-                prefs.setOffsetMs(next);
-                offsetLabel.setText("時間微調: " + formatOffset(next));
-            }
-        });
-        return btn;
+    private static void addButton(LinearLayout row, String caption, View.OnClickListener listener) {
+        Context ctx = row.getContext();
+        TextView button = makeOption(ctx, caption);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dp(ctx, ROW_HEIGHT_DP));
+        button.setPadding(0, 0, 0, 0);
+        button.setOnClickListener(listener);
+        row.addView(button, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+    }
+
+    private static void addOffsetRow(LinearLayout layout, DualSubsPrefs prefs, TextView label,
+            Runnable onChange, long... deltas) {
+        LinearLayout row = new LinearLayout(layout.getContext());
+        for (long delta : deltas) {
+            String caption = delta == 0 ? "0ms" : formatOffset(delta);
+            addButton(row, caption, view -> {
+                prefs.setOffsetMs(delta == 0 ? 0 : prefs.getOffsetMs() + delta);
+                label.setText("時間微調: " + formatOffset(prefs.getOffsetMs()));
+                onChange.run();
+            });
+        }
+        layout.addView(row);
     }
 
     private static TextView makeOption(Context ctx, String text) {

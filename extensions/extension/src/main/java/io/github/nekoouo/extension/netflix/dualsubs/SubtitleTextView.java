@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.text.Layout;
+import android.text.TextPaint;
 import android.widget.TextView;
 
 final class SubtitleTextView extends TextView {
@@ -23,12 +24,27 @@ final class SubtitleTextView extends TextView {
         super(context);
         edgeWidth = Math.round(getResources().getDisplayMetrics().densityDpi * 2f / 160f);
         setIncludeFontPadding(true);
+        setLineSpacing(0, 1.25f);
         setLetterSpacing(0f);
     }
 
-    void applyCaption(Object style, Typeface primary, DualSubsPrefs.Font font) {
-        setTypeface(typeface(font, primary));
-        setTextColor(captionInt(style, DualSubsConfig.foregroundColor(), Color.WHITE));
+    void applyCaption(Object style, TextPaint primary, DualSubsPrefs.Font font) {
+        TextPaint source = primary;
+        if (source == null) {
+            source = new TextPaint();
+            source.setAntiAlias(true);
+            source.setSubpixelText(true);
+            source.setColor(Color.WHITE);
+        }
+        Typeface face = typeface(font, source.getTypeface());
+        setTypeface(face);
+        // TextView inherits theme metrics and locale. Use the finished StaticLayout paint instead.
+        float size = getTextSize();
+        getPaint().set(source);
+        getPaint().setTypeface(face);
+        getPaint().setTextSize(size);
+        setTextColor(source.getColor());
+        requestLayout();
         edgeType = captionInt(style, DualSubsConfig.edgeType(), 0);
         edgeColor = captionInt(style, DualSubsConfig.edgeColor(), Color.BLACK);
         if (edgeType == 2) {
@@ -46,14 +62,14 @@ final class SubtitleTextView extends TextView {
         return value instanceof Integer ? (int) value : fallback;
     }
 
-    private static Typeface typeface(DualSubsPrefs.Font font, Typeface primary) {
+    static Typeface typeface(DualSubsPrefs.Font font, Typeface primary) {
         switch (font) {
             case SANS: return Typeface.SANS_SERIF;
             case LIGHT: return Typeface.create("sans-serif-light", Typeface.NORMAL);
             case BOLD: return Typeface.DEFAULT_BOLD;
             case SERIF: return Typeface.SERIF;
             case MONO: return Typeface.MONOSPACE;
-            default: return primary == null ? Typeface.DEFAULT : primary;
+            default: return primary;
         }
     }
 

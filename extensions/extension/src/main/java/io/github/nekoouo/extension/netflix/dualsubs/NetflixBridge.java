@@ -156,7 +156,8 @@ public final class NetflixBridge {
                     ReflectionHelper.readStringField(item, "languageDescription"),
                     ReflectionHelper.readStringField(item, "trackType"),
                     ReflectionHelper.readBooleanField(item, "isForcedNarrative"),
-                    ReflectionHelper.readBooleanField(item, "isNoneTrack"),
+                    ReflectionHelper.readBooleanField(item, "isNoneTrack")
+                            || "None".equalsIgnoreCase(ReflectionHelper.readStringField(item, "id")),
                     ReflectionHelper.readBooleanField(item, "isHydrated"),
                     profileUrls,
                     encodingProfiles);

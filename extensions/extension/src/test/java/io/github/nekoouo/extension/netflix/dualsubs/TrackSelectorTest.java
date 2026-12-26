@@ -139,14 +139,36 @@ public class TrackSelectorTest {
     }
 
     @Test
-    public void distinguishesDuplicateSpanishAndAccessibilityTracks() {
-        List<String> labels = TrackSelector.labels(Arrays.asList(
+    public void excludesForcedAndOffTracksEvenWhenDownloadable() {
+        Map<String, List<String>> urls = Collections.singletonMap(TrackSelector.PROFILE_WEBVTT,
+                Collections.singletonList("https://cdn.example.com/forced.vtt"));
+        List<TrackSelector.TrackInfo> hidden = Arrays.asList(
+                track("a", "ja", "關閉", "PRIMARY", true, false, true, urls, null),
+                track("b", "ja", "日語", "PRIMARY", true, false, true, urls, null),
+                track("c", "ja", "日語", "FORCED_NARRATIVE_SUBTITLE", false, false, true, urls, null),
+                track("ja-forcednarrative-2", "ja", "日語", "PRIMARY", false, false, true, urls, null),
+                track("ja:none", "ja", "日語", "PRIMARY", false, false, false, null, null),
+                track("d", "ja", "日語", "PRIMARY", false, true, true, urls, null),
+                track("e", "ja", "關閉", "PRIMARY", false, false, false, null, null),
+                track("f", "ja", "Off", "PRIMARY", false, false, false, null, null),
+                track("g", "", "", "PRIMARY", false, false, false, null, null),
+                track(" ", "ja", "日語", "PRIMARY", false, false, false, null, null));
+        assertTrue(TrackSelector.filterDisplayableTracks(hidden).isEmpty());
+        assertNull(TrackSelector.selectPreferredTrack(hidden, "ja", false));
+        for (TrackSelector.TrackInfo item : hidden) assertNull(TrackSelector.pickDownloadCandidate(item));
+    }
+
+    @Test
+    public void retainsDistinctAccessibleAndRegionalTracks() {
+        List<TrackSelector.TrackInfo> tracks = TrackSelector.filterDisplayableTracks(Arrays.asList(
                 track("1", "es", "西班牙語", "PRIMARY", false, false, false, null, null),
                 track("2", "es", "西班牙語", "PRIMARY", false, false, false, null, null),
                 track("3", "es", "西班牙語", "CC", false, false, false, null, null),
-                track("4", "es", "西班牙語", "ASSISTIVE", true, false, false, null, null)));
-        assertFalse(labels.get(0).equals(labels.get(1)));
-        assertEquals("西班牙語 [CC]", labels.get(2));
-        assertEquals("西班牙語 [SDH] [Forced]", labels.get(3));
+                track("4", "es", "西班牙語", "ASSISTIVE", false, false, false, null, null),
+                track("5", "ja", "日語", "ASSISTIVE", false, false, false, null, null),
+                track("6", "zh-Hant", "中文", "PRIMARY", false, false, false, null, null),
+                track("7", "zh-Hans", "中文", "PRIMARY", false, false, false, null, null)));
+        assertEquals(Arrays.asList("西班牙語", "西班牙語 [CC]", "西班牙語 [SDH]", "日語",
+                "中文 [zh-Hant]", "中文 [zh-Hans]"), TrackSelector.labels(tracks));
     }
 }

@@ -33,7 +33,13 @@ final class DualSubsOverlayViews {
     private int primaryBottom;
     private float origBasePx;
     private Object caption;
-    private Typeface primaryTypeface;
+    private TextPaint primaryPaint;
+    private Typeface originalFace;
+    private DualSubsPrefs.Font selectedFont = DualSubsPrefs.Font.PRIMARY;
+
+    DualSubsPrefs.Font font() {
+        return selectedFont;
+    }
     private DualSubsPrefs lastPrefs;
     private final TextPaint measurePaint = new TextPaint();
     private final Runnable remeasure = () -> {
@@ -80,22 +86,27 @@ final class DualSubsOverlayViews {
         return subtitleView != null;
     }
 
-    void setPrimary(View host, int top, int bottom, float base, Object style, Typeface face) {
+    void setPrimary(View host, int top, int bottom, float base, Object style, TextPaint paint, Typeface nativeFace) {
         if (host != attachedHost || base <= 0 || bottom <= top) return;
         if (top == primaryTop && bottom == primaryBottom && origBasePx == base &&
-                caption == style && primaryTypeface == face) return;
+                caption == style && originalFace == nativeFace && primaryPaint != null && primaryPaint.getTypeface() == paint.getTypeface() &&
+                primaryPaint.getFlags() == paint.getFlags() && primaryPaint.getColor() == paint.getColor() &&
+                (Build.VERSION.SDK_INT < 28 || primaryPaint.equalsForTextMeasurement(paint))) return;
         primaryTop = top;
         primaryBottom = bottom;
         origBasePx = base;
         caption = style;
-        primaryTypeface = face;
+        originalFace = nativeFace;
+        primaryPaint = new TextPaint();
+        primaryPaint.set(paint);
         applyStyle(attachedHost, lastPrefs);
     }
 
     void resetPrimary() {
         origBasePx = 0;
         caption = null;
-        primaryTypeface = null;
+        originalFace = null;
+        primaryPaint = null;
         applyStyle(attachedHost, lastPrefs);
     }
 
@@ -121,7 +132,13 @@ final class DualSubsOverlayViews {
             return;
         }
         if (subtitleView != null) {
-            subtitleView.applyCaption(caption, primaryTypeface, prefs.getFont());
+            DualSubsPrefs.Font font = prefs.getFont();
+            if (selectedFont != font) {
+                selectedFont = font;
+                if (primaryPaint != null) primaryPaint.setTypeface(originalFace);
+                PrimarySubtitleFlattener.refresh(true);
+            }
+            subtitleView.applyCaption(caption, primaryPaint, selectedFont);
             subtitleView.getBackground().setAlpha(prefs.getOpacity() * 255 / 100);
         }
         lastPrefs = prefs;

@@ -10,10 +10,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Pure-Java track filtering, ordered multi-CDN downloadable candidate lists, and auto-selection.
@@ -26,6 +28,9 @@ public final class TrackSelector {
 
     public static final List<String> PROFILE_PRIORITY = Collections.unmodifiableList(
             Arrays.asList(PROFILE_WEBVTT, PROFILE_IMSC, PROFILE_DFXP));
+
+    private static final Pattern PLACEHOLDER = Pattern.compile(
+            "forced[ _-]*narrative|(?:^|[^a-z])(?:none|off|forced|fn)(?:$|[^a-z])", Pattern.CASE_INSENSITIVE);
 
     private TrackSelector() {}
 
@@ -47,6 +52,7 @@ public final class TrackSelector {
         public final boolean isForcedNarrative;
         public final boolean isNoneTrack;
         public final boolean isHydrated;
+        private final boolean placeholder;
         public final Map<String, List<String>> profileUrls;
         public final List<String> encodingProfileNames;
 
@@ -67,33 +73,36 @@ public final class TrackSelector {
             this.isForcedNarrative = isForcedNarrative;
             this.isNoneTrack = isNoneTrack;
             this.isHydrated = isHydrated;
+            this.placeholder = detectPlaceholder();
             this.profileUrls = profileUrls == null ? Collections.<String, List<String>>emptyMap() : profileUrls;
             this.encodingProfileNames = encodingProfileNames == null ? Collections.<String>emptyList() : encodingProfileNames;
         }
 
         public boolean isSdh() {
             String tt = trackType.toUpperCase(Locale.US);
-            return tt.equals("CC") || tt.contains("ASSISTIVE") || tt.contains("SDH") || tt.contains("CLOSED_CAPTIONS");
+            return tt.equals("CC") || tt.contains("ASSISTIVE") || tt.contains("SDH") || tt.contains("CLOSED_CAPTION");
+        }
+
+        boolean isPlaceholder() {
+            return placeholder;
+        }
+
+        private boolean detectPlaceholder() {
+            String name = languageDescription.trim();
+            return isForcedNarrative || isNoneTrack || newTrackId.trim().isEmpty() || language.trim().isEmpty()
+                    || PLACEHOLDER.matcher(newTrackId).find() || PLACEHOLDER.matcher(trackType).find()
+                    || PLACEHOLDER.matcher(language).find() || name.equalsIgnoreCase("Off")
+                    || name.equalsIgnoreCase("None") || name.equals("關閉") || name.equals("关闭");
+        }
+
+        private String name() {
+            return languageDescription.trim().isEmpty() ? language.toUpperCase(Locale.US) : languageDescription.trim();
         }
 
         public String displayLabel() {
-            StringBuilder sb = new StringBuilder();
-            if (!languageDescription.isEmpty()) {
-                sb.append(languageDescription);
-            } else if (!language.isEmpty()) {
-                sb.append(language.toUpperCase(Locale.US));
-            } else {
-                sb.append(newTrackId);
-            }
-            if (trackType.equalsIgnoreCase("CC") || trackType.equalsIgnoreCase("CLOSED_CAPTIONS")) {
-                sb.append(" [CC]");
-            } else if (isSdh()) {
-                sb.append(" [SDH]");
-            }
-            if (isForcedNarrative) {
-                sb.append(" [Forced]");
-            }
-            return sb.toString();
+            if (!isSdh()) return name();
+            return name() + (trackType.equalsIgnoreCase("CC") || trackType.toUpperCase(Locale.US).contains("CLOSED_CAPTION")
+                    ? " [CC]" : " [SDH]");
         }
 
         public String shortCode() {
@@ -108,40 +117,37 @@ public final class TrackSelector {
 
     static List<String> labels(List<TrackInfo> tracks) {
         List<String> labels = new ArrayList<>();
-        for (TrackInfo track : tracks) labels.add(track.displayLabel());
-        List<String> result = new ArrayList<>();
-        for (int i = 0; i < tracks.size(); i++) {
-            String label = labels.get(i);
-            TrackInfo track = tracks.get(i);
-            if (Collections.frequency(labels, label) > 1) {
-                String type = track.trackType.isEmpty() ? track.language : track.trackType;
-                label += " [" + type + " #" + (i + 1) + "]";
+        for (TrackInfo track : tracks) {
+            boolean sameName = false;
+            boolean differentLocale = false;
+            for (TrackInfo other : tracks) {
+                if (track == other || !track.name().equals(other.name())) continue;
+                sameName = true;
+                if (!track.language.equalsIgnoreCase(other.language)) differentLocale = true;
             }
-            result.add(label);
+            String label = sameName ? track.displayLabel() : track.name();
+            if (differentLocale) label += " [" + track.language + "]";
+            labels.add(label);
         }
-        return result;
+        return labels;
     }
 
     public static List<TrackInfo> filterDisplayableTracks(List<TrackInfo> tracks) {
-        List<TrackInfo> out = new ArrayList<TrackInfo>();
-        if (tracks == null) {
-            return out;
-        }
-        for (int i = 0; i < tracks.size(); i++) {
-            TrackInfo t = tracks.get(i);
-            if (t == null || t.isNoneTrack || t.newTrackId.isEmpty()) {
-                continue;
+        Map<String, TrackInfo> unique = new LinkedHashMap<>();
+        if (tracks == null) return new ArrayList<>();
+        for (TrackInfo track : tracks) {
+            if (!hasSupportedTextProfile(track)) continue;
+            String key = track.language.toLowerCase(Locale.US) + ":" + track.displayLabel();
+            TrackInfo previous = unique.get(key);
+            if (previous == null || (!previous.isHydrated && track.isHydrated)) {
+                unique.put(key, track);
             }
-            if (!hasSupportedTextProfile(t)) {
-                continue;
-            }
-            out.add(t);
         }
-        return out;
+        return new ArrayList<>(unique.values());
     }
 
     public static boolean hasSupportedTextProfile(TrackInfo track) {
-        if (track == null) {
+        if (track == null || track.isPlaceholder()) {
             return false;
         }
         if (!pickDownloadCandidates(track).isEmpty()) {
@@ -171,7 +177,7 @@ public final class TrackSelector {
      * Excludes nflx-cmisc, nflx://dummy, non-HTTP(S) schemes, and live SegmentTemplate markers.
      */
     public static List<DownloadCandidate> pickDownloadCandidates(TrackInfo track) {
-        if (track == null || track.isNoneTrack) {
+        if (track == null || track.isPlaceholder()) {
             return Collections.emptyList();
         }
         List<DownloadCandidate> candidates = new ArrayList<DownloadCandidate>();
@@ -221,7 +227,7 @@ public final class TrackSelector {
 
     /**
      * Selects the best matching track for a saved preferred language + SDH preference.
-     * Prefers non-forced tracks and exact language matches, falling back to base language tag.
+     * Prefers exact language matches, falling back to base language tag.
      */
     public static TrackInfo selectPreferredTrack(List<TrackInfo> tracks, String preferredLanguage, boolean preferSdh) {
         if (tracks == null || tracks.isEmpty() || preferredLanguage == null || preferredLanguage.trim().isEmpty()) {
@@ -234,7 +240,7 @@ public final class TrackSelector {
         int bestScore = Integer.MIN_VALUE;
         for (int i = 0; i < tracks.size(); i++) {
             TrackInfo t = tracks.get(i);
-            if (t == null || t.isNoneTrack || !hasSupportedTextProfile(t)) {
+            if (!hasSupportedTextProfile(t)) {
                 continue;
             }
             String lang = t.language.trim().toLowerCase(Locale.US);
@@ -245,9 +251,6 @@ public final class TrackSelector {
                 score = 60;
             } else {
                 continue;
-            }
-            if (t.isForcedNarrative) {
-                score -= 40;
             }
             if (t.isSdh() == preferSdh) {
                 score += 20;

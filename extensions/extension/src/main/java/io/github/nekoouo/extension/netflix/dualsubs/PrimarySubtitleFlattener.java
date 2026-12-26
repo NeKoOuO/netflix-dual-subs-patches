@@ -1,6 +1,6 @@
 /*
  * [INPUT]: Canvas 輸出、DualSubsConfig 與 SubtitleLine
- * [OUTPUT]: 合併水平 Cue，繪製後回報主字幕區間與原字級
+ * [OUTPUT]: 合併水平 Cue，套用可還原字型並回報畫筆與區間
  * [POS]: DualSubsRuntime 與播放控制器共用的主字幕狀態
  * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
@@ -34,6 +34,9 @@ final class PrimarySubtitleFlattener {
         int width;
         int height;
         Object style;
+        Object originalStyle;
+        Object overrideStyle;
+        DualSubsPrefs.Font appliedFont;
         int horizontalIndex;
         float origBasePx;
         float fittedFraction;
@@ -46,6 +49,7 @@ final class PrimarySubtitleFlattener {
         }
 
         void restore(View view) throws IllegalAccessException {
+            restoreStyle(view);
             if (generated != null && cues.get(view) == generated) {
                 cues.set(view, original);
                 size.setFloat(view, fraction);
@@ -54,13 +58,49 @@ final class PrimarySubtitleFlattener {
             original = null;
         }
 
-        void update(View view) throws ReflectiveOperationException {
+        void restoreStyle(View view) throws IllegalAccessException {
+            if (overrideStyle != null && captionStyle.get(view) == overrideStyle) {
+                captionStyle.set(view, originalStyle);
+            }
+            overrideStyle = null;
+            originalStyle = null;
+            appliedFont = null;
+        }
+
+        Object applyFont(View view, DualSubsPrefs.Font font) throws ReflectiveOperationException {
+            Object current = captionStyle.get(view);
+            if (current == overrideStyle && font == appliedFont) return current;
+            restoreStyle(view);
+            current = captionStyle.get(view);
+            if (current == null || font == DualSubsPrefs.Font.PRIMARY) return current;
+            Class<?> type = current.getClass();
+            Typeface face = SubtitleTextView.typeface(font, null);
+            Field color = ReflectionHelper.findField(type, DualSubsConfig.foregroundColor());
+            int foreground = color.getInt(current);
+            Object copy = type.getConstructor(int.class, int.class, int.class, int.class, int.class, Typeface.class)
+                    .newInstance(foreground,
+                            type.getField(DualSubsConfig.captionBackground()).getInt(current),
+                            type.getField(DualSubsConfig.captionWindow()).getInt(current),
+                            type.getField(DualSubsConfig.edgeType()).getInt(current),
+                            type.getField(DualSubsConfig.edgeColor()).getInt(current), face);
+            // A constructor hook can substitute the face. Only correct our unpublished copy.
+            Field field = ReflectionHelper.findField(type, DualSubsConfig.styleTypeface());
+            if (field.get(copy) != face) field.set(copy, face);
+            if (color.getInt(copy) != foreground) color.setInt(copy, foreground);
+            originalStyle = current;
+            overrideStyle = copy;
+            appliedFont = font;
+            captionStyle.set(view, copy);
+            return copy;
+        }
+
+        void update(View view, DualSubsPrefs.Font font) throws ReflectiveOperationException {
             List<?> current = (List<?>) cues.get(view);
             int w = view.getWidth() - view.getPaddingLeft() - view.getPaddingRight();
             int h = view.getHeight() - view.getPaddingTop() - view.getPaddingBottom();
             // kGf uses right + paddingRight for its font basis, but subtracts it for layout.
             int fontWidth = w + 2 * view.getPaddingRight();
-            Object currentStyle = captionStyle.get(view);
+            Object currentStyle = applyFont(view, font);
             if (generated == null || current != generated) {
                 original = current;
                 fraction = size.getFloat(view);
@@ -101,7 +141,7 @@ final class PrimarySubtitleFlattener {
             merged.set(index, copyWithText(merged.get(index), line));
             horizontalIndex = index;
             origBasePx = fraction * Math.min(fontWidth, h);
-            TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
             paint.setTypeface((Typeface) ReflectionHelper.readObjectField(style, DualSubsConfig.styleTypeface()));
             paint.setTextSize(origBasePx);
             int available = w - 2 * Math.round(origBasePx * 0.125f);
@@ -131,9 +171,10 @@ final class PrimarySubtitleFlattener {
                 y += Math.round(child.getY()) - parent.getScrollY();
                 child = parent;
             }
-            Typeface face = line.getPaint().getTypeface();
-            if (face == null) face = (Typeface) ReflectionHelper.readObjectField(style, DualSubsConfig.styleTypeface());
-            overlay.setPrimary(host, y, y + line.getHeight(), origBasePx, style, face);
+            if (style != ReflectionHelper.readObjectField(view, DualSubsConfig.primaryStyle())) return;
+            Typeface nativeFace = originalStyle == null ? line.getPaint().getTypeface()
+                    : (Typeface) ReflectionHelper.readObjectField(originalStyle, DualSubsConfig.styleTypeface());
+            overlay.setPrimary(host, y, y + line.getHeight(), origBasePx, style, line.getPaint(), nativeFace);
         }
     }
 
@@ -165,7 +206,7 @@ final class PrimarySubtitleFlattener {
                 state.restore(view);
                 return;
             }
-            state.update(view);
+            state.update(view, overlay.font());
             if (state.generated != null) {
                 OrigState frame = state;
                 view.post(() -> frame.capture(view, host, overlay));
@@ -180,6 +221,7 @@ final class PrimarySubtitleFlattener {
             View view = entry.getKey();
             try {
                 if (!active) entry.getValue().restore(view);
+                else entry.getValue().restoreStyle(view);
                 view.invalidate();
             } catch (IllegalAccessException ex) {
                 DualSubsLog.w("Cannot restore primary subtitles", ex);

@@ -42,6 +42,7 @@ internal class PrimarySubtitleSymbolResolver(private val context: BytecodePatchC
         preview.method("setFractionalTextSize", "(F)V")
         val painter = owner(owner("Lo/kGu;").superclass)
         val caption = owner(style.type)
+        caption.method("<init>", "(IIIIILandroid/graphics/Typeface;)V")
         val cueWidth = cue.field("F", "u")
         val copiesWidth = copy.instructionsOrThrow().zipWithNext().any { (read, write) ->
             read.opcode == Opcode.IGET && write.opcode == Opcode.IPUT &&
@@ -72,6 +73,8 @@ internal class PrimarySubtitleSymbolResolver(private val context: BytecodePatchC
             "painterInset" to painter.field("F", "l").name,
             "edgeType" to caption.field("I", "d").name,
             "edgeColor" to caption.field("I", "b").name,
+            "captionBackground" to caption.field("I", "a").name,
+            "captionWindow" to caption.field("I", "i").name,
             "foregroundColor" to caption.field("I", "c").name,
         )
     }

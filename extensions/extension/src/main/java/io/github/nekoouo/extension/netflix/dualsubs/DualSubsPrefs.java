@@ -19,6 +19,10 @@ public final class DualSubsPrefs {
     public static final int POS_BOTTOM_ABOVE_PRIMARY = 1;
     public static final int POS_BOTTOM_BELOW_PRIMARY = 2;
 
+    static final int MIN_GAP = -24;
+    static final int MAX_GAP = 80;
+    static final int MIN_SCALE = 60;
+    static final int MAX_SCALE = 150;
     static final int DEFAULT_GAP = 6;
     static final int DEFAULT_SCALE = 100;
     enum Font {
@@ -29,6 +33,7 @@ public final class DualSubsPrefs {
         Font(String label) { this.label = label; }
     }
 
+    static final long OFFSET_FINE_MS = 50L;
     public static final long OFFSET_STEP_MS = 250L;
 
     static final String DEFAULT_LANGUAGE = "en";
@@ -123,7 +128,7 @@ public final class DualSubsPrefs {
     }
 
     private static int clampScale(int value) {
-        return Math.max(60, Math.min(150, value));
+        return Math.max(MIN_SCALE, Math.min(MAX_SCALE, value));
     }
 
     int getGapDp() {
@@ -135,7 +140,7 @@ public final class DualSubsPrefs {
     }
 
     private static int clampGap(int value) {
-        return Math.max(-24, Math.min(80, value));
+        return Math.max(MIN_GAP, Math.min(MAX_GAP, value));
     }
 
     Font getFont() {

@@ -116,7 +116,7 @@ final class DualSubsOverlayController {
         if (host == null || session == null) {
             return;
         }
-        views.applyStyle(host, prefs);
+        applySettings(host, session);
         if (!prefs.isEnabled()) {
             clearSelection();
             return;
@@ -199,6 +199,15 @@ final class DualSubsOverlayController {
                 diagnostic = emptyTrackStatus(session, playableId, manifest, raw);
             }
         }
+        renderAtPosition(host, session);
+    }
+
+    private void applySettings(FrameLayout host, Object session) {
+        views.applyStyle(host, prefs);
+        renderAtPosition(host, session);
+    }
+
+    private void renderAtPosition(FrameLayout host, Object session) {
         if (prefs != null && prefs.isEnabled() && !activeTimeline.isEmpty()) {
             long posMs = NetflixBridge.getPositionMs(host, session);
             views.renderText(activeTimeline.getTextAt(posMs, prefs.getOffsetMs()));
@@ -220,8 +229,8 @@ final class DualSubsOverlayController {
             int noId = 0;
             int off = 0;
             for (TrackSelector.TrackInfo track : raw) {
-                if (track.isNoneTrack) off++;
-                else if (track.newTrackId.isEmpty()) noId++;
+                if (track.newTrackId.isEmpty()) noId++;
+                else if (track.isPlaceholder()) off++;
             }
             reason = "關閉軌=" + off + " 缺ID=" + noId + " 無文字來源=" + (raw.size() - off - noId);
         }
@@ -338,23 +347,13 @@ final class DualSubsOverlayController {
     }
 
     private void mergeHydratedTracks(List<TrackSelector.TrackInfo> hydrated) {
-        for (int i = 0; i < hydrated.size(); i++) {
-            TrackSelector.TrackInfo h = hydrated.get(i);
-            if (!h.isHydrated) {
-                continue;
-            }
-            boolean replaced = false;
-            for (int j = 0; j < cachedTracks.size(); j++) {
-                if (cachedTracks.get(j).newTrackId.equals(h.newTrackId)) {
-                    cachedTracks.set(j, h);
-                    replaced = true;
-                    break;
-                }
-            }
-            if (!replaced) {
-                cachedTracks.add(h);
-            }
+        for (TrackSelector.TrackInfo track : hydrated) {
+            if (!track.isHydrated) continue;
+            TrackSelector.TrackInfo previous = findTrackById(cachedTracks, track.newTrackId);
+            if (previous == null) cachedTracks.add(track);
+            else cachedTracks.set(cachedTracks.indexOf(previous), track);
         }
+        cachedTracks = TrackSelector.filterDisplayableTracks(cachedTracks);
     }
 
     private static TrackSelector.TrackInfo findTrackById(List<TrackSelector.TrackInfo> tracks, String id) {
@@ -378,7 +377,7 @@ final class DualSubsOverlayController {
             return;
         }
         dialogs.showSettings(
-                DualSubsRuntime.playerContext(host), prefs, () -> views.applyStyle(host, prefs),
+                DualSubsRuntime.playerContext(host), prefs, () -> applySettings(host, expectedSession),
                 new ArrayList<>(cachedTracks),
                 activeTrackId == null ? "" : activeTrackId,
                 expectedSession == null ? "狀態：session=無 manifest=無 rawTracks=0 · 等待播放" : diagnostic,

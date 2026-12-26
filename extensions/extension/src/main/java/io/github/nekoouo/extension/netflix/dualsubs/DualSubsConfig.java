@@ -87,6 +87,14 @@ public final class DualSubsConfig {
         return "";
     }
 
+    public static String captionBackground() {
+        return "";
+    }
+
+    public static String captionWindow() {
+        return "";
+    }
+
     public static String foregroundColor() {
         return "";
     }
