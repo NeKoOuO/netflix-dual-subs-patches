@@ -1,5 +1,13 @@
 # Netflix Dual Official Subtitles (Morphe Patch)
 
+[![加入 Morphe Manager](.github/assets/add-to-morphe.svg)](https://morphe.software/add-source?github=NeKoOuO/netflix-dual-subs-patches)
+
+手動訂閱來源：<https://github.com/NeKoOuO/netflix-dual-subs-patches>
+
+支援 Netflix Android `9.96.1 build 16 74920` 雙官方原生字幕。在 Morphe Manager 的 **Expert Mode** 可與 [kazexor-patches](https://github.com/k4z3x0r/kazexor-patches) `1.164.0` 零衝突混打。
+
+## 雙字幕設定
+
 在 Netflix Android 全螢幕播放器上同時顯示第二條**官方原生字幕軌**。副字幕由獨立圖層繪製。第二軌載入後，主副字幕各自合併水平文字並按可用寬度縮字。縮至原字級的 62% 仍超寬時自然換行。關閉副字幕即還原原廠主字幕。
 
 > Pure-Java Morphe extension + Kotlin patch bundle for displaying a second official Netflix subtitle track simultaneously via an independent overlay.
@@ -14,15 +22,22 @@
 
 ## 支援版本 / Supported Target
 
-- Package: `com.netflix.mediaclient`
-- Version: `9.96.1 build 16 74920` (`ARM64_V8A`, `versionCode: 74920`, `XAPK`)
+<!-- PATCHES_START -->
+> **[v1.0.0](https://github.com/NeKoOuO/netflix-dual-subs-patches/releases/tag/v1.0.0)**&nbsp;&nbsp;&middot;&nbsp;&nbsp;`main`&nbsp;&nbsp;&middot;&nbsp;&nbsp;**1 patch** across **1 app**&nbsp;&nbsp;&middot;&nbsp;&nbsp;[Full details](PATCHES.md)
+
+| # | App | Patches | Version | Package |
+|---|---|---|---|---|
+| 1 | [**Netflix**](PATCHES.md#netflix-comnetflixmediaclient) | 1 | `9.96.1 build 16 74920` | [`com.netflix.mediaclient`](https://play.google.com/store/apps/details?id=com.netflix.mediaclient) |
+<!-- PATCHES_END -->
+
+- XAPK: `ARM64_V8A`, `versionCode: 74920`
 - Patch Name: `Dual Official Subtitles` (`default = true`)
 
 ## 與 KazeXor `1.164.0` 混打方式 / Coexistence with KazeXor
 
 本 bundle **不內建**防篡改／簽章繞過。搭配 KazeXor `1.164.0` 使用時，請在 Morphe Manager 切換到 **Expert Mode**，一次同時勾選兩個 bundle 進行**單次混打**（不要二次重打）：
 
-1. 在 Morphe Manager 加入 KazeXor `patches-1.164.0.mpp` 與本專案產出的 `patches-1.0.0.mpp`。
+1. 在 Morphe Manager 加入 KazeXor `patches-1.164.0.mpp`，並透過頁首按鈕訂閱本專案。
 2. 切換至 **Expert Mode**，選擇原廠 Netflix `9.96.1 build 16 74920` XAPK。
 3. 同時啟用 KazeXor 預設 patch 與本專案的 `Dual Official Subtitles`，執行一次 patch。
 

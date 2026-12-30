@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# [INPUT]: GitHub 儲存庫、分支、patches-list.json 與 README 標記
+# [OUTPUT]: README 的應用程式索引與 PATCHES.md
+# [POS]: prepare_release.py 呼叫的補丁文件產生器
+# [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
 """
 Generates the patches section of README.md from patches-list.json
 and injects it between <!-- PATCHES_START --> / <!-- PATCHES_END --> markers.

@@ -158,8 +158,9 @@ tasks {
         finalizedBy(verifyAndroidBundle)
     }
 
-    // Used by gradle-semantic-release-plugin.
-    publish {
-        dependsOn("generatePatchesList")
+    register<Sync>("stageAndroidBundle") {
+        dependsOn(verifyAndroidBundle)
+        from(patchesFile)
+        into(layout.buildDirectory.dir("release"))
     }
 }

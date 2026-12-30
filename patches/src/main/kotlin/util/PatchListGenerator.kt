@@ -1,6 +1,10 @@
 /*
  * Copyright 2025 Morphe.
- * https://github.com/MorpheApp/morphe-patches-template
+ * https://github.com/NeKoOuO/netflix-dual-subs-patches
+ * [INPUT]: Android MPP 的 Manifest 與 Morphe 補丁索引
+ * [OUTPUT]: 根目錄的 patches-list.json
+ * [POS]: generatePatchesList 的 JVM 入口，提供 README 清單資料
+ * [PROTOCOL]: 变更时更新此头部，然后检查 CLAUDE.md
  */
 
 package util
